@@ -145,30 +145,72 @@ void cudnn_convolutional_setup(layer *l)
     }
     #endif
 
-    cudnnGetConvolutionForwardAlgorithm(cudnn_handle(),
-            l->srcTensorDesc,
-            l->weightDesc,
-            l->convDesc,
-            l->dstTensorDesc,
-            CUDNN_CONVOLUTION_FWD_SPECIFY_WORKSPACE_LIMIT,
-            2000000000,
-            &l->fw_algo);
-    cudnnGetConvolutionBackwardDataAlgorithm(cudnn_handle(),
-            l->weightDesc,
-            l->ddstTensorDesc,
-            l->convDesc,
-            l->dsrcTensorDesc,
-            CUDNN_CONVOLUTION_BWD_DATA_SPECIFY_WORKSPACE_LIMIT,
-            2000000000,
-            &l->bd_algo);
-    cudnnGetConvolutionBackwardFilterAlgorithm(cudnn_handle(),
-            l->srcTensorDesc,
-            l->ddstTensorDesc,
-            l->convDesc,
-            l->dweightDesc,
-            CUDNN_CONVOLUTION_BWD_FILTER_SPECIFY_WORKSPACE_LIMIT,
-            2000000000,
-            &l->bf_algo);
+    #if CUDNN_MAJOR >= 8
+    // fp32 convolutions without TF32, so CPU and GPU results stay close
+    cudnnSetConvolutionMathType(l->convDesc, CUDNN_FMA_MATH);
+    #endif
+
+    // Per direction take the first algorithm the library ranks that works and
+    // fits the workspace limit (network.c asserts it); else a zero-workspace one.
+    {
+        const int max_algos = 8;
+        const size_t max_workspace = 2000000000;
+        cudnnConvolutionFwdAlgoPerf_t fw_perf[8];
+        cudnnConvolutionBwdDataAlgoPerf_t bd_perf[8];
+        cudnnConvolutionBwdFilterAlgoPerf_t bf_perf[8];
+        int returned, i;
+
+        l->fw_algo = CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM;
+        returned = 0;
+        cudnnGetConvolutionForwardAlgorithm_v7(cudnn_handle(),
+                l->srcTensorDesc,
+                l->weightDesc,
+                l->convDesc,
+                l->dstTensorDesc,
+                max_algos,
+                &returned,
+                fw_perf);
+        for(i = 0; i < returned; ++i){
+            if(fw_perf[i].status == CUDNN_STATUS_SUCCESS && fw_perf[i].memory <= max_workspace){
+                l->fw_algo = fw_perf[i].algo;
+                break;
+            }
+        }
+
+        l->bd_algo = CUDNN_CONVOLUTION_BWD_DATA_ALGO_0;
+        returned = 0;
+        cudnnGetConvolutionBackwardDataAlgorithm_v7(cudnn_handle(),
+                l->weightDesc,
+                l->ddstTensorDesc,
+                l->convDesc,
+                l->dsrcTensorDesc,
+                max_algos,
+                &returned,
+                bd_perf);
+        for(i = 0; i < returned; ++i){
+            if(bd_perf[i].status == CUDNN_STATUS_SUCCESS && bd_perf[i].memory <= max_workspace){
+                l->bd_algo = bd_perf[i].algo;
+                break;
+            }
+        }
+
+        l->bf_algo = CUDNN_CONVOLUTION_BWD_FILTER_ALGO_0;
+        returned = 0;
+        cudnnGetConvolutionBackwardFilterAlgorithm_v7(cudnn_handle(),
+                l->srcTensorDesc,
+                l->ddstTensorDesc,
+                l->convDesc,
+                l->dweightDesc,
+                max_algos,
+                &returned,
+                bf_perf);
+        for(i = 0; i < returned; ++i){
+            if(bf_perf[i].status == CUDNN_STATUS_SUCCESS && bf_perf[i].memory <= max_workspace){
+                l->bf_algo = bf_perf[i].algo;
+                break;
+            }
+        }
+    }
 }
 #endif
 #endif

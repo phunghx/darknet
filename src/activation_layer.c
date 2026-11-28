@@ -42,15 +42,12 @@ void forward_activation_layer(layer l, network net)
     activate_layer_output(l);
 }
 
-// The activations that keep the pre-activation add into the input delta, so a
-// [shortcut] behind this layer keeps its share; the older ones overwrite it, as
-// upstream does.
+// Adds into the input delta, so a [shortcut] or [route] behind this layer that
+// reads the same output keeps its share.
 void backward_activation_layer(layer l, network net)
 {
     gradient_layer_delta(l);
-    if(!activation_uses_preact(l.activation)){
-        copy_cpu(l.outputs*l.batch, l.delta, 1, net.delta, 1);
-    } else if(net.delta){
+    if(net.delta){
         axpy_cpu(l.outputs*l.batch, 1, l.delta, 1, net.delta, 1);
     }
 }
@@ -66,9 +63,7 @@ void forward_activation_layer_gpu(layer l, network net)
 void backward_activation_layer_gpu(layer l, network net)
 {
     gradient_layer_delta_gpu(l);
-    if(!activation_uses_preact(l.activation)){
-        copy_gpu(l.outputs*l.batch, l.delta_gpu, 1, net.delta_gpu, 1);
-    } else if(net.delta_gpu){
+    if(net.delta_gpu){
         axpy_gpu(l.outputs*l.batch, 1, l.delta_gpu, 1, net.delta_gpu, 1);
     }
 }

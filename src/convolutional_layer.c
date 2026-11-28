@@ -597,11 +597,15 @@ void backward_convolutional_layer(convolutional_layer l, network net)
                 a = l.weights + j*l.nweights/l.groups;
                 b = l.delta + (i*l.groups + j)*m*k;
                 c = net.workspace;
+                // pointwise: straight into the input delta, which may already
+                // hold the share of a skip connection
+                float beta = 0;
                 if (convolutional_is_pointwise(&l)) {
                     c = imd;
+                    beta = 1;
                 }
 
-                gemm(1,0,n,k,m,1,a,n,b,k,0,c,k);
+                gemm(1,0,n,k,m,1,a,n,b,k,beta,c,k);
 
                 if (!convolutional_is_pointwise(&l)) {
                     col2im_cpu_ext(net.workspace, l.c/l.groups, l.h, l.w,

@@ -89,9 +89,8 @@ static const h_row h_rows[] = {
     {"conv_1x3_valid",      "tests/cfg/conv_1x3_valid.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     // M1c: gelu, gelu_tanh, silu and mish behind [convolutional], [connected],
     // [shortcut] and [activation], whose backward uses the pre-activation, and
-    // [layernorm] (rms 0 and 1). No residual row has a 1x1 convolution: the CPU
-    // and plain-GPU 1x1 backward overwrites the input delta. The act_fc_* deltas
-    // stay inside [-1, 1], where the GPU [connected] backward clips them.
+    // [layernorm] (rms 0 and 1). The act_fc_* deltas stay inside [-1, 1], where
+    // the GPU [connected] backward clips them.
     {"act_conv_gelu",       "tests/cfg/act_conv_gelu.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"act_conv_gelu_tanh",  "tests/cfg/act_conv_gelu_tanh.cfg",  H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"act_conv_silu",       "tests/cfg/act_conv_silu.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
@@ -110,6 +109,8 @@ static const h_row h_rows[] = {
     {"rms_1d",              "tests/cfg/rms_1d.cfg",              H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"ln_residual",         "tests/cfg/ln_residual.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"ln_resize",           "tests/cfg/ln_resize.cfg",           H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0, 0, 20},
+    // a [shortcut] around a 1x1 convolution (tests/accum.c asks every layer)
+    {"res_conv1x1",         "tests/cfg/res_conv1x1.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
 };
 #define H_NROWS ((int)(sizeof(h_rows) / sizeof(h_rows[0])))
 

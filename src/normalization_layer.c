@@ -97,13 +97,15 @@ void forward_normalization_layer(const layer layer, network net)
 void backward_normalization_layer(const layer layer, network net)
 {
     // TODO This is approximate ;-)
-    // Also this should add in to delta instead of overwritting.
 
     int w = layer.w;
     int h = layer.h;
     int c = layer.c;
-    pow_cpu(w*h*c*layer.batch, -layer.beta, layer.norms, 1, net.delta, 1);
-    mul_cpu(w*h*c*layer.batch, layer.delta, 1, net.delta, 1);
+    if(!net.delta) return;
+    // squared is only scratch of the forward pass: build the share there and add it
+    pow_cpu(w*h*c*layer.batch, -layer.beta, layer.norms, 1, layer.squared, 1);
+    mul_cpu(w*h*c*layer.batch, layer.delta, 1, layer.squared, 1);
+    axpy_cpu(w*h*c*layer.batch, 1, layer.squared, 1, net.delta, 1);
 }
 
 #ifdef GPU
@@ -145,7 +147,9 @@ void backward_normalization_layer_gpu(const layer layer, network net)
     int w = layer.w;
     int h = layer.h;
     int c = layer.c;
-    pow_gpu(w*h*c*layer.batch, -layer.beta, layer.norms_gpu, 1, net.delta_gpu, 1);
-    mul_gpu(w*h*c*layer.batch, layer.delta_gpu, 1, net.delta_gpu, 1);
+    if(!net.delta_gpu) return;
+    pow_gpu(w*h*c*layer.batch, -layer.beta, layer.norms_gpu, 1, layer.squared_gpu, 1);
+    mul_gpu(w*h*c*layer.batch, layer.delta_gpu, 1, layer.squared_gpu, 1);
+    axpy_gpu(w*h*c*layer.batch, 1, layer.squared_gpu, 1, net.delta_gpu, 1);
 }
 #endif

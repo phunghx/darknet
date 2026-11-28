@@ -60,8 +60,9 @@ local_layer make_local_layer(int batch, int h, int w, int c, int n, int size, in
     l.output = calloc(l.batch*out_h * out_w * n, sizeof(float));
     l.delta  = calloc(l.batch*out_h * out_w * n, sizeof(float));
 
-    l.workspace_size = out_h*out_w*size*size*c;
-    
+    // bytes, as the other layers count it
+    l.workspace_size = (size_t)out_h*out_w*size*size*c*sizeof(float);
+
     l.forward = forward_local_layer;
     l.backward = backward_local_layer;
     l.update = update_local_layer;

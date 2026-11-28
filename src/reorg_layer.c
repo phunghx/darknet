@@ -112,22 +112,29 @@ void forward_reorg_layer(const layer l, network net)
 void backward_reorg_layer(const layer l, network net)
 {
     int i;
+    if(!net.delta) return;
+    if(l.extra && !l.flatten && !l.reverse){
+        for(i = 0; i < l.batch; ++i){
+            axpy_cpu(l.inputs, 1, l.delta + i*l.outputs, 1, net.delta + i*l.inputs, 1);
+        }
+        return;
+    }
+    // the permutations overwrite their destination: permute into scratch, then add
+    float *back = calloc(l.inputs*l.batch, sizeof(float));
     if(l.flatten){
-        memcpy(net.delta, l.delta, l.outputs*l.batch*sizeof(float));
+        memcpy(back, l.delta, l.inputs*l.batch*sizeof(float));
         if(l.reverse){
-            flatten(net.delta, l.w*l.h, l.c, l.batch, 1);
+            flatten(back, l.w*l.h, l.c, l.batch, 1);
         }else{
-            flatten(net.delta, l.w*l.h, l.c, l.batch, 0);
+            flatten(back, l.w*l.h, l.c, l.batch, 0);
         }
     } else if(l.reverse){
-        reorg_cpu(l.delta, l.w, l.h, l.c, l.batch, l.stride, 0, net.delta);
-    } else if (l.extra) {
-        for(i = 0; i < l.batch; ++i){
-            copy_cpu(l.inputs, l.delta + i*l.outputs, 1, net.delta + i*l.inputs, 1);
-        }
-    }else{
-        reorg_cpu(l.delta, l.w, l.h, l.c, l.batch, l.stride, 1, net.delta);
+        reorg_cpu(l.delta, l.w, l.h, l.c, l.batch, l.stride, 0, back);
+    } else {
+        reorg_cpu(l.delta, l.w, l.h, l.c, l.batch, l.stride, 1, back);
     }
+    axpy_cpu(l.inputs*l.batch, 1, back, 1, net.delta, 1);
+    free(back);
 }
 
 #ifdef GPU
@@ -153,21 +160,28 @@ void forward_reorg_layer_gpu(layer l, network net)
 
 void backward_reorg_layer_gpu(layer l, network net)
 {
-    if(l.flatten){
-        if(l.reverse){
-            flatten_gpu(l.delta_gpu, l.w*l.h, l.c, l.batch, 1, net.delta_gpu);
-        }else{
-            flatten_gpu(l.delta_gpu, l.w*l.h, l.c, l.batch, 0, net.delta_gpu);
-        }
-    } else if (l.extra) {
+    if(!net.delta_gpu) return;
+    if(l.extra && !l.flatten && !l.reverse){
         int i;
         for(i = 0; i < l.batch; ++i){
-            copy_gpu(l.inputs, l.delta_gpu + i*l.outputs, 1, net.delta_gpu + i*l.inputs, 1);
+            axpy_gpu(l.inputs, 1, l.delta_gpu + i*l.outputs, 1, net.delta_gpu + i*l.inputs, 1);
+        }
+        return;
+    }
+    // the permutations overwrite their destination: permute into scratch, then add
+    float *back = cuda_make_array(0, l.inputs*l.batch);
+    if(l.flatten){
+        if(l.reverse){
+            flatten_gpu(l.delta_gpu, l.w*l.h, l.c, l.batch, 1, back);
+        }else{
+            flatten_gpu(l.delta_gpu, l.w*l.h, l.c, l.batch, 0, back);
         }
     } else if(l.reverse){
-        reorg_gpu(l.delta_gpu, l.w, l.h, l.c, l.batch, l.stride, 0, net.delta_gpu);
+        reorg_gpu(l.delta_gpu, l.w, l.h, l.c, l.batch, l.stride, 0, back);
     } else {
-        reorg_gpu(l.delta_gpu, l.w, l.h, l.c, l.batch, l.stride, 1, net.delta_gpu);
+        reorg_gpu(l.delta_gpu, l.w, l.h, l.c, l.batch, l.stride, 1, back);
     }
+    axpy_gpu(l.inputs*l.batch, 1, back, 1, net.delta_gpu, 1);
+    cuda_free(back);
 }
 #endif

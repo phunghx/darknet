@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <time.h>
 #include <assert.h>
+#include <string.h>
 #include "network.h"
 #include "image.h"
 #include "data.h"
@@ -31,6 +32,7 @@
 #include "upsample_layer.h"
 #include "shortcut_layer.h"
 #include "parser.h"
+#include "optimizer.h"
 #include "data.h"
 
 load_args get_base_args(network *net)
@@ -114,6 +116,12 @@ float get_current_rate(network *net)
             return net->learning_rate * pow(rand_uniform(0,1), net->power);
         case SIG:
             return net->learning_rate * (1./(1.+exp(net->gamma*(batch_num - net->step))));
+        case COSINE:{
+            // from the end of the warm-up to max_batches, then min_lr
+            double p = (double)((long long)batch_num - net->burn_in)/(net->max_batches - net->burn_in);
+            if(p > 1) p = 1;
+            return net->min_lr + (net->learning_rate - net->min_lr)*(1 + cos(3.14159265358979323846*p))/2;
+        }
         default:
             fprintf(stderr, "Policy is weird!\n");
             return net->learning_rate;
@@ -224,11 +232,13 @@ void update_network(network *netp)
     network net = *netp;
     int i;
     update_args a = {0};
+    clip_gradients(netp);
     a.batch = net.batch*net.subdivisions;
     a.learning_rate = get_current_rate(netp);
     a.momentum = net.momentum;
     a.decay = net.decay;
     a.adam = net.adam;
+    a.adamw = net.adamw;
     a.B1 = net.B1;
     a.B2 = net.B2;
     a.eps = net.eps;
@@ -241,6 +251,7 @@ void update_network(network *netp)
             l.update(l, a);
         }
     }
+    ema_update(netp);
 }
 
 void calc_network_cost(network *netp)
@@ -832,11 +843,13 @@ void update_network_gpu(network *netp)
     cuda_set_device(net.gpu_index);
     int i;
     update_args a = {0};
+    clip_gradients(netp);
     a.batch = net.batch*net.subdivisions;
     a.learning_rate = get_current_rate(netp);
     a.momentum = net.momentum;
     a.decay = net.decay;
     a.adam = net.adam;
+    a.adamw = net.adamw;
     a.B1 = net.B1;
     a.B2 = net.B2;
     a.eps = net.eps;
@@ -849,6 +862,7 @@ void update_network_gpu(network *netp)
             l.update_gpu(l, a);
         }
     }
+    ema_update(netp);
 }
 
 void harmless_update_network_gpu(network *netp)
@@ -889,87 +903,6 @@ pthread_t train_network_in_thread(network *net, data d, float *err)
     if(pthread_create(&thread, 0, train_thread, ptr)) error("Thread creation failed");
     return thread;
 }
-
-void merge_weights(layer l, layer base)
-{
-    if (l.type == CONVOLUTIONAL) {
-        axpy_cpu(l.n, 1, l.bias_updates, 1, base.biases, 1);
-        axpy_cpu(l.nweights, 1, l.weight_updates, 1, base.weights, 1);
-        if (l.scales) {
-            axpy_cpu(l.n, 1, l.scale_updates, 1, base.scales, 1);
-        }
-    } else if(l.type == CONNECTED) {
-        axpy_cpu(l.outputs, 1, l.bias_updates, 1, base.biases, 1);
-        axpy_cpu(l.outputs*l.inputs, 1, l.weight_updates, 1, base.weights, 1);
-    } else if(l.type == LAYERNORM) {
-        axpy_cpu(l.c, 1, l.bias_updates, 1, base.biases, 1);
-        axpy_cpu(l.c, 1, l.scale_updates, 1, base.scales, 1);
-    }
-}
-
-void scale_weights(layer l, float s)
-{
-    if (l.type == CONVOLUTIONAL) {
-        scal_cpu(l.n, s, l.biases, 1);
-        scal_cpu(l.nweights, s, l.weights, 1);
-        if (l.scales) {
-            scal_cpu(l.n, s, l.scales, 1);
-        }
-    } else if(l.type == CONNECTED) {
-        scal_cpu(l.outputs, s, l.biases, 1);
-        scal_cpu(l.outputs*l.inputs, s, l.weights, 1);
-    } else if(l.type == LAYERNORM) {
-        scal_cpu(l.c, s, l.biases, 1);
-        scal_cpu(l.c, s, l.scales, 1);
-    }
-}
-
-
-void pull_weights(layer l)
-{
-    if(l.type == CONVOLUTIONAL || l.type == DECONVOLUTIONAL){
-        cuda_pull_array(l.biases_gpu, l.bias_updates, l.n);
-        cuda_pull_array(l.weights_gpu, l.weight_updates, l.nweights);
-        if(l.scales) cuda_pull_array(l.scales_gpu, l.scale_updates, l.n);
-    } else if(l.type == CONNECTED){
-        cuda_pull_array(l.biases_gpu, l.bias_updates, l.outputs);
-        cuda_pull_array(l.weights_gpu, l.weight_updates, l.outputs*l.inputs);
-    } else if(l.type == LAYERNORM){
-        cuda_pull_array(l.biases_gpu, l.bias_updates, l.c);
-        cuda_pull_array(l.scales_gpu, l.scale_updates, l.c);
-    }
-}
-
-void push_weights(layer l)
-{
-    if(l.type == CONVOLUTIONAL || l.type == DECONVOLUTIONAL){
-        cuda_push_array(l.biases_gpu, l.biases, l.n);
-        cuda_push_array(l.weights_gpu, l.weights, l.nweights);
-        if(l.scales) cuda_push_array(l.scales_gpu, l.scales, l.n);
-    } else if(l.type == CONNECTED){
-        cuda_push_array(l.biases_gpu, l.biases, l.outputs);
-        cuda_push_array(l.weights_gpu, l.weights, l.outputs*l.inputs);
-    } else if(l.type == LAYERNORM){
-        cuda_push_array(l.biases_gpu, l.biases, l.c);
-        cuda_push_array(l.scales_gpu, l.scales, l.c);
-    }
-}
-
-void distribute_weights(layer l, layer base)
-{
-    if (l.type == CONVOLUTIONAL || l.type == DECONVOLUTIONAL) {
-        cuda_push_array(l.biases_gpu, base.biases, l.n);
-        cuda_push_array(l.weights_gpu, base.weights, l.nweights);
-        if (base.scales) cuda_push_array(l.scales_gpu, base.scales, l.n);
-    } else if (l.type == CONNECTED) {
-        cuda_push_array(l.biases_gpu, base.biases, l.outputs);
-        cuda_push_array(l.weights_gpu, base.weights, l.outputs*l.inputs);
-    } else if (l.type == LAYERNORM) {
-        cuda_push_array(l.biases_gpu, base.biases, l.c);
-        cuda_push_array(l.scales_gpu, base.scales, l.c);
-    }
-}
-
 
 /*
 
@@ -1055,24 +988,41 @@ void distribute_weights(layer l, layer base)
    }
  */
 
+// Averages layer j of the nets: every saved tensor but the rolling statistics
+// (weights, biases, scales) and its EMA shadow. The moments, the update buffers
+// and the statistics (with their shadows) stay per replica. The sums are made in
+// host buffers of their own.
 void sync_layer(network **nets, int n, int j)
 {
-    int i;
-    network *net = nets[0];
-    layer base = net->layers[j];
-    scale_weights(base, 0);
+    layer_tensor (*lists)[LAYER_TENSOR_MAX] = calloc(n, sizeof(*lists));
+    int i, k, pass, nt = 0;
     for (i = 0; i < n; ++i) {
         cuda_set_device(nets[i]->gpu_index);
-        layer l = nets[i]->layers[j];
-        pull_weights(l);
-        merge_weights(l, base);
+        nt = layer_tensors(&nets[i]->layers[j], lists[i], LAYER_TENSOR_MAX);
     }
-    scale_weights(base, 1./n);
-    for (i = 0; i < n; ++i) {
-        cuda_set_device(nets[i]->gpu_index);
-        layer l = nets[i]->layers[j];
-        distribute_weights(l, base);
+    for (k = 0; k < nt; ++k) {
+        size_t len = lists[0][k].n;
+        if (strncmp(lists[0][k].name, "rolling_", 8) == 0) continue;
+        for (pass = 0; pass < 2; ++pass) {
+            float *sum, *tmp;
+            if (pass == 1 && !nets[0]->layers[j].ema_gpu) break;
+            sum = calloc(len, sizeof(float));
+            tmp = calloc(len, sizeof(float));
+            for (i = 0; i < n; ++i) {
+                cuda_set_device(nets[i]->gpu_index);
+                cuda_pull_array(pass ? nets[i]->layers[j].ema_gpu[k] : lists[i][k].p_gpu, tmp, len);
+                axpy_cpu(len, 1, tmp, 1, sum, 1);
+            }
+            scal_cpu(len, 1./n, sum, 1);
+            for (i = 0; i < n; ++i) {
+                cuda_set_device(nets[i]->gpu_index);
+                cuda_push_array(pass ? nets[i]->layers[j].ema_gpu[k] : lists[i][k].p_gpu, sum, len);
+            }
+            free(sum);
+            free(tmp);
+        }
     }
+    free(lists);
 }
 
 typedef struct{

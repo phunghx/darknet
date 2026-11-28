@@ -4,6 +4,7 @@
 
 extern "C" {
 #include "layernorm_layer.h"
+#include "optimizer.h"
 #include "blas.h"
 #include "cuda.h"
 }
@@ -136,7 +137,12 @@ void update_layernorm_layer_gpu(layer l, update_args a)
     float decay = a.decay;
     int batch = a.batch;
 
-    if(a.adam){
+    if(a.adamw){
+        if(!l.rms){
+            adamw_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+        adamw_update_gpu(l.scales_gpu, l.scale_updates_gpu, l.scale_m_gpu, l.scale_v_gpu, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+    }else if(a.adam){
         if(!l.rms){
             adam_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
         }

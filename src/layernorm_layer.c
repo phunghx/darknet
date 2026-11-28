@@ -1,4 +1,5 @@
 #include "layernorm_layer.h"
+#include "optimizer.h"
 #include "blas.h"
 #include "cuda.h"
 
@@ -173,7 +174,20 @@ void update_layernorm_layer(layer l, update_args a)
 {
     float learning_rate = a.learning_rate*l.learning_rate_scale;
     float momentum = a.momentum;
+    float decay = a.decay;
     int batch = a.batch;
+
+    // AdamW decays no scale or bias; adam=1 decays both through the gradient
+    if(a.adamw){
+        if(!l.rms) adamw_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        adamw_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        return;
+    }
+    if(a.adam){
+        if(!l.rms) adam_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+        adam_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+        return;
+    }
 
     if(!l.rms){
         axpy_cpu(l.c, learning_rate/batch, l.bias_updates, 1, l.biases, 1);

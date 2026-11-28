@@ -36,6 +36,7 @@
 #include "shortcut_layer.h"
 #include "softmax_layer.h"
 #include "lstm_layer.h"
+#include "optimizer.h"
 #include "utils.h"
 
 typedef struct{
@@ -172,7 +173,7 @@ layer parse_deconvolutional(list *options, size_params params)
     int padding = option_find_int_quiet(options, "padding",0);
     if(pad) padding = size/2;
 
-    layer l = make_deconvolutional_layer(batch,h,w,c,n,size,stride,padding, activation, batch_normalize, params.net->adam);
+    layer l = make_deconvolutional_layer(batch,h,w,c,n,size,stride,padding, activation, batch_normalize, params.net->adam || params.net->adamw);
 
     return l;
 }
@@ -249,7 +250,7 @@ convolutional_layer parse_convolutional(list *options, size_params params)
         error("binary and xnor need a square kernel, equal strides and no dilation");
     }
 
-    convolutional_layer layer = make_convolutional_layer_ext(batch,h,w,c,n,groups,size_h,size_w,stride_h,stride_w,pad_h,pad_w,dilation_h,dilation_w,activation, batch_normalize, binary, xnor, params.net->adam);
+    convolutional_layer layer = make_convolutional_layer_ext(batch,h,w,c,n,groups,size_h,size_w,stride_h,stride_w,pad_h,pad_w,dilation_h,dilation_w,activation, batch_normalize, binary, xnor, params.net->adam || params.net->adamw);
     layer.flipped = option_find_int_quiet(options, "flipped", 0);
     layer.dot = option_find_float_quiet(options, "dot", 0);
 
@@ -278,7 +279,7 @@ layer parse_rnn(list *options, size_params params)
     ACTIVATION activation = get_activation(activation_s);
     int batch_normalize = option_find_int_quiet(options, "batch_normalize", 0);
 
-    layer l = make_rnn_layer(params.batch, params.inputs, output, params.time_steps, activation, batch_normalize, params.net->adam);
+    layer l = make_rnn_layer(params.batch, params.inputs, output, params.time_steps, activation, batch_normalize, params.net->adam || params.net->adamw);
 
     l.shortcut = option_find_int_quiet(options, "shortcut", 0);
 
@@ -290,7 +291,7 @@ layer parse_gru(list *options, size_params params)
     int output = option_find_int(options, "output",1);
     int batch_normalize = option_find_int_quiet(options, "batch_normalize", 0);
 
-    layer l = make_gru_layer(params.batch, params.inputs, output, params.time_steps, batch_normalize, params.net->adam);
+    layer l = make_gru_layer(params.batch, params.inputs, output, params.time_steps, batch_normalize, params.net->adam || params.net->adamw);
     l.tanh = option_find_int_quiet(options, "tanh", 0);
 
     return l;
@@ -301,7 +302,7 @@ layer parse_lstm(list *options, size_params params)
     int output = option_find_int(options, "output", 1);
     int batch_normalize = option_find_int_quiet(options, "batch_normalize", 0);
 
-    layer l = make_lstm_layer(params.batch, params.inputs, output, params.time_steps, batch_normalize, params.net->adam);
+    layer l = make_lstm_layer(params.batch, params.inputs, output, params.time_steps, batch_normalize, params.net->adam || params.net->adamw);
 
     return l;
 }
@@ -313,7 +314,7 @@ layer parse_connected(list *options, size_params params)
     ACTIVATION activation = get_activation(activation_s);
     int batch_normalize = option_find_int_quiet(options, "batch_normalize", 0);
 
-    layer l = make_connected_layer(params.batch, params.inputs, output, activation, batch_normalize, params.net->adam);
+    layer l = make_connected_layer(params.batch, params.inputs, output, activation, batch_normalize, params.net->adam || params.net->adamw);
     return l;
 }
 
@@ -582,7 +583,7 @@ layer parse_normalization(list *options, size_params params)
 
 layer parse_batchnorm(list *options, size_params params)
 {
-    layer l = make_batchnorm_layer(params.batch, params.w, params.h, params.c);
+    layer l = make_batchnorm_layer(params.batch, params.w, params.h, params.c, params.net->adam || params.net->adamw);
     return l;
 }
 
@@ -592,7 +593,7 @@ layer parse_layernorm(list *options, size_params params)
     int rms = option_find_int_quiet(options, "rms", 0);
     if(!(params.h && params.w && params.c)) error("Layer before layernorm layer must output image.");
     if(!(eps > 0)) error("layernorm layer: eps must be positive");
-    layer l = make_layernorm_layer(params.batch, params.w, params.h, params.c, eps, rms, params.net->adam);
+    layer l = make_layernorm_layer(params.batch, params.w, params.h, params.c, eps, rms, params.net->adam || params.net->adamw);
     return l;
 }
 
@@ -709,6 +710,7 @@ learning_rate_policy get_policy(char *s)
     if (strcmp(s, "exp")==0) return EXP;
     if (strcmp(s, "sigmoid")==0) return SIG;
     if (strcmp(s, "steps")==0) return STEPS;
+    if (strcmp(s, "cosine")==0) return COSINE;
     fprintf(stderr, "Couldn't find policy %s, going with constant\n", s);
     return CONSTANT;
 }
@@ -728,7 +730,11 @@ void parse_net_options(list *options, network *net)
     net->random = option_find_int_quiet(options, "random", 0);
 
     net->adam = option_find_int_quiet(options, "adam", 0);
-    if(net->adam){
+    net->adamw = option_find_int_quiet(options, "adamw", 0);
+    net->grad_norm_clip = option_find_float_quiet(options, "grad_norm_clip", 0);
+    net->ema = option_find_float_quiet(options, "ema", 0);
+    net->min_lr = option_find_float_quiet(options, "min_lr", 0);
+    if(net->adam || net->adamw){
         net->B1 = option_find_float(options, "B1", .9);
         net->B2 = option_find_float(options, "B2", .999);
         net->eps = option_find_float(options, "eps", .0000001);
@@ -836,6 +842,36 @@ static void check_activation_support(list *sections)
     }
 }
 
+// An optimiser that a layer cannot honour is refused here, before any layer is
+// built, and so are keys that make no sense. [local] has no moments and no GPU
+// adam, [crnn] builds its convolutions without them.
+static void check_optimizer_support(list *sections, network *net)
+{
+    node *n;
+    char buff[256];
+    if(net->adam || net->adamw){
+        for(n = sections->front; n; n = n->next){
+            section *s = (section *)n->val;
+            LAYER_TYPE lt = string_to_layer_type(s->type);
+            if(lt == LOCAL || lt == CRNN){
+                snprintf(buff, sizeof(buff), "%s: does not support adam or adamw", s->type);
+                error(buff);
+            }
+        }
+    }
+    if(net->adam && net->adamw) error("adam and adamw are exclusive");
+    // 1 - B^t is the divisor of the bias correction: B = 1 gives NaN weights
+    if((net->adam || net->adamw) && !(net->B1 >= 0 && net->B1 < 1 && net->B2 >= 0 && net->B2 < 1)) error("B1 and B2 must be in [0, 1)");
+    if((net->adam || net->adamw) && !(net->eps >= 0)) error("eps must not be negative");
+    if(net->grad_norm_clip < 0) error("grad_norm_clip must not be negative");
+    // with SGD momentum the update buffers hold the momentum of the previous
+    // steps, not the gradient of this one
+    if(net->grad_norm_clip > 0 && !(net->adam || net->adamw || net->momentum == 0)) error("grad_norm_clip needs momentum=0, adam=1 or adamw=1");
+    if(net->policy == COSINE && !(net->max_batches > net->burn_in)) error("cosine needs max_batches > burn_in");
+    if(!(net->min_lr >= 0 && net->min_lr <= net->learning_rate)) error("min_lr must be in [0, learning_rate]");
+    if(!(net->ema >= 0 && net->ema < 1)) error("ema must be in [0, 1)");
+}
+
 network *parse_network_cfg(char *filename)
 {
     list *sections = read_cfg(filename);
@@ -850,6 +886,7 @@ network *parse_network_cfg(char *filename)
     if(!is_network(s)) error("First section must be [net] or [network]");
     check_activation_support(sections);
     parse_net_options(options, net);
+    check_optimizer_support(sections, net);
 
     params.h = net->h;
     params.w = net->w;
@@ -985,6 +1022,7 @@ network *parse_network_cfg(char *filename)
         net->workspace = calloc(1, workspace_size);
 #endif
     }
+    ema_reset(net);
     return net;
 }
 
@@ -1055,63 +1093,21 @@ void save_convolutional_weights_binary(layer l, FILE *fp)
     }
 }
 
-void save_convolutional_weights(layer l, FILE *fp)
+// The saved tensors of a layer, in the order layer_tensors lists them. On the
+// GPU the device values come first (and the update buffers, which the layers
+// have always pulled with their weights).
+static void save_layer_weights(layer *l, FILE *fp)
 {
-    if(l.binary){
-        //save_convolutional_weights_binary(l, fp);
-        //return;
-    }
+    layer_tensor t[LAYER_TENSOR_MAX];
+    int nt = layer_tensors(l, t, LAYER_TENSOR_MAX), k;
+    for(k = 0; k < nt; ++k){
 #ifdef GPU
-    if(gpu_index >= 0){
-        pull_convolutional_layer(l);
-    }
+        if(gpu_index >= 0){
+            cuda_pull_array(t[k].p_gpu, t[k].p, t[k].n);
+            if(t[k].g && t[k].g_gpu) cuda_pull_array(t[k].g_gpu, t[k].g, t[k].n);
+        }
 #endif
-    int num = l.nweights;
-    fwrite(l.biases, sizeof(float), l.n, fp);
-    if (l.batch_normalize){
-        fwrite(l.scales, sizeof(float), l.n, fp);
-        fwrite(l.rolling_mean, sizeof(float), l.n, fp);
-        fwrite(l.rolling_variance, sizeof(float), l.n, fp);
-    }
-    fwrite(l.weights, sizeof(float), num, fp);
-}
-
-void save_batchnorm_weights(layer l, FILE *fp)
-{
-#ifdef GPU
-    if(gpu_index >= 0){
-        pull_batchnorm_layer(l);
-    }
-#endif
-    fwrite(l.scales, sizeof(float), l.c, fp);
-    fwrite(l.rolling_mean, sizeof(float), l.c, fp);
-    fwrite(l.rolling_variance, sizeof(float), l.c, fp);
-}
-
-void save_layernorm_weights(layer l, FILE *fp)
-{
-#ifdef GPU
-    if(gpu_index >= 0){
-        pull_layernorm_layer(l);
-    }
-#endif
-    fwrite(l.biases, sizeof(float), l.c, fp);
-    fwrite(l.scales, sizeof(float), l.c, fp);
-}
-
-void save_connected_weights(layer l, FILE *fp)
-{
-#ifdef GPU
-    if(gpu_index >= 0){
-        pull_connected_layer(l);
-    }
-#endif
-    fwrite(l.biases, sizeof(float), l.outputs, fp);
-    fwrite(l.weights, sizeof(float), l.outputs*l.inputs, fp);
-    if (l.batch_normalize){
-        fwrite(l.scales, sizeof(float), l.outputs, fp);
-        fwrite(l.rolling_mean, sizeof(float), l.outputs, fp);
-        fwrite(l.rolling_variance, sizeof(float), l.outputs, fp);
+        fwrite(t[k].p, sizeof(float), t[k].n, fp);
     }
 }
 
@@ -1138,55 +1134,7 @@ void save_weights_upto(network *net, char *filename, int cutoff)
     for(i = 0; i < net->n && i < cutoff; ++i){
         layer l = net->layers[i];
         if (l.dontsave) continue;
-        if(l.type == CONVOLUTIONAL || l.type == DECONVOLUTIONAL){
-            save_convolutional_weights(l, fp);
-        } if(l.type == CONNECTED){
-            save_connected_weights(l, fp);
-        } if(l.type == BATCHNORM){
-            save_batchnorm_weights(l, fp);
-        } if(l.type == LAYERNORM){
-            save_layernorm_weights(l, fp);
-        } if(l.type == RNN){
-            save_connected_weights(*(l.input_layer), fp);
-            save_connected_weights(*(l.self_layer), fp);
-            save_connected_weights(*(l.output_layer), fp);
-        } if (l.type == LSTM) {
-            save_connected_weights(*(l.wi), fp);
-            save_connected_weights(*(l.wf), fp);
-            save_connected_weights(*(l.wo), fp);
-            save_connected_weights(*(l.wg), fp);
-            save_connected_weights(*(l.ui), fp);
-            save_connected_weights(*(l.uf), fp);
-            save_connected_weights(*(l.uo), fp);
-            save_connected_weights(*(l.ug), fp);
-        } if (l.type == GRU) {
-            if(1){
-                save_connected_weights(*(l.wz), fp);
-                save_connected_weights(*(l.wr), fp);
-                save_connected_weights(*(l.wh), fp);
-                save_connected_weights(*(l.uz), fp);
-                save_connected_weights(*(l.ur), fp);
-                save_connected_weights(*(l.uh), fp);
-            }else{
-                save_connected_weights(*(l.reset_layer), fp);
-                save_connected_weights(*(l.update_layer), fp);
-                save_connected_weights(*(l.state_layer), fp);
-            }
-        }  if(l.type == CRNN){
-            save_convolutional_weights(*(l.input_layer), fp);
-            save_convolutional_weights(*(l.self_layer), fp);
-            save_convolutional_weights(*(l.output_layer), fp);
-        } if(l.type == LOCAL){
-#ifdef GPU
-            if(gpu_index >= 0){
-                pull_local_layer(l);
-            }
-#endif
-            int locations = l.out_w*l.out_h;
-            int size = l.size*l.size*l.c*l.n*locations;
-            fwrite(l.biases, sizeof(float), l.outputs, fp);
-            fwrite(l.weights, sizeof(float), size, fp);
-        }
+        save_layer_weights(&net->layers[i], fp);
     }
     fclose(fp);
 }
@@ -1234,6 +1182,7 @@ void load_connected_weights(layer l, FILE *fp, int transpose)
 
 void load_batchnorm_weights(layer l, FILE *fp)
 {
+    fread(l.biases, sizeof(float), l.c, fp);
     fread(l.scales, sizeof(float), l.c, fp);
     fread(l.rolling_mean, sizeof(float), l.c, fp);
     fread(l.rolling_variance, sizeof(float), l.c, fp);
@@ -1292,7 +1241,8 @@ void load_convolutional_weights(layer l, FILE *fp)
         //return;
     }
     if(l.numload) l.n = l.numload;
-    int num = l.c/l.groups*l.n*l.size_h*l.size_w;
+    // a [deconvolutional] layer leaves groups, size_h and size_w at 0
+    int num = l.type == DECONVOLUTIONAL ? l.nweights : l.c/l.groups*l.n*l.size_h*l.size_w;
     fread(l.biases, sizeof(float), l.n, fp);
     if (l.batch_normalize && (!l.dontloadscales)){
         fread(l.scales, sizeof(float), l.n, fp);
@@ -1430,6 +1380,7 @@ void load_weights_upto(network *net, char *filename, int start, int cutoff)
     }
     fprintf(stderr, "Done!\n");
     fclose(fp);
+    ema_reset(net);
 }
 
 void load_weights(network *net, char *filename)

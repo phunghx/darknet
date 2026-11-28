@@ -277,6 +277,12 @@ static inline int h_tensors(const layer *l, h_tensor *t)
         size_t n = (size_t)l->c;
         t[k++] = (h_tensor){"biases", l->biases, l->rms ? 0 : l->bias_updates, n};
         t[k++] = (h_tensor){"scales", l->scales, l->scale_updates, n};
+    } else if (l->type == BATCHNORM) {
+        size_t n = (size_t)l->c;
+        t[k++] = (h_tensor){"biases", l->biases, l->bias_updates, n};
+        t[k++] = (h_tensor){"scales", l->scales, l->scale_updates, n};
+        t[k++] = (h_tensor){"rolling_mean", l->rolling_mean, 0, n};
+        t[k++] = (h_tensor){"rolling_variance", l->rolling_variance, 0, n};
     }
     return k;
 }

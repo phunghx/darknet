@@ -1,4 +1,5 @@
 #include "connected_layer.h"
+#include "optimizer.h"
 #include "convolutional_layer.h"
 #include "batchnorm_layer.h"
 #include "utils.h"
@@ -136,6 +137,22 @@ void update_connected_layer(layer l, update_args a)
     float momentum = a.momentum;
     float decay = a.decay;
     int batch = a.batch;
+    if(a.adamw){
+        adamw_update_cpu(l.weights, l.weight_updates, l.m, l.v, l.inputs*l.outputs, a.B1, a.B2, a.eps, decay, learning_rate, batch, a.t);
+        adamw_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, l.outputs, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        if(l.batch_normalize){
+            adamw_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, l.outputs, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+        return;
+    }
+    if(a.adam){
+        adam_update_cpu(l.weights, l.weight_updates, l.m, l.v, a.B1, a.B2, a.eps, decay, learning_rate, l.inputs*l.outputs, batch, a.t);
+        adam_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, a.B1, a.B2, a.eps, decay, learning_rate, l.outputs, batch, a.t);
+        if(l.batch_normalize){
+            adam_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, a.B1, a.B2, a.eps, decay, learning_rate, l.outputs, batch, a.t);
+        }
+        return;
+    }
     axpy_cpu(l.outputs, learning_rate/batch, l.bias_updates, 1, l.biases, 1);
     scal_cpu(l.outputs, momentum, l.bias_updates, 1);
 
@@ -265,7 +282,13 @@ void update_connected_layer_gpu(layer l, update_args a)
     float momentum = a.momentum;
     float decay = a.decay;
     int batch = a.batch;
-    if(a.adam){
+    if(a.adamw){
+        adamw_update_gpu(l.weights_gpu, l.weight_updates_gpu, l.m_gpu, l.v_gpu, l.inputs*l.outputs, a.B1, a.B2, a.eps, decay, learning_rate, batch, a.t);
+        adamw_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, l.outputs, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        if(l.scales_gpu){
+            adamw_update_gpu(l.scales_gpu, l.scale_updates_gpu, l.scale_m_gpu, l.scale_v_gpu, l.outputs, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+    }else if(a.adam){
         adam_update_gpu(l.weights_gpu, l.weight_updates_gpu, l.m_gpu, l.v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.inputs*l.outputs, batch, a.t);
         adam_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.outputs, batch, a.t);
         if(l.scales_gpu){

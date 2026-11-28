@@ -6,6 +6,7 @@ extern "C" {
 #include "convolutional_layer.h"
 #include "deconvolutional_layer.h"
 #include "batchnorm_layer.h"
+#include "optimizer.h"
 #include "gemm.h"
 #include "blas.h"
 #include "im2col.h"
@@ -116,7 +117,13 @@ void update_deconvolutional_layer_gpu(layer l, update_args a)
     float decay = a.decay;
     int batch = a.batch;
 
-    if(a.adam){
+    if(a.adamw){
+        adamw_update_gpu(l.weights_gpu, l.weight_updates_gpu, l.m_gpu, l.v_gpu, l.nweights, a.B1, a.B2, a.eps, decay, learning_rate, batch, a.t);
+        adamw_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        if(l.scales_gpu){
+            adamw_update_gpu(l.scales_gpu, l.scale_updates_gpu, l.scale_m_gpu, l.scale_v_gpu, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+    }else if(a.adam){
         adam_update_gpu(l.weights_gpu, l.weight_updates_gpu, l.m_gpu, l.v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.nweights, batch, a.t);
         adam_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.n, batch, a.t);
         if(l.scales_gpu){

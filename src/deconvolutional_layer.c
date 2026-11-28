@@ -1,4 +1,5 @@
 #include "deconvolutional_layer.h"
+#include "optimizer.h"
 #include "convolutional_layer.h"
 #include "batchnorm_layer.h"
 #include "utils.h"
@@ -295,6 +296,22 @@ void update_deconvolutional_layer(layer l, update_args a)
     int batch = a.batch;
 
     int size = l.size*l.size*l.c*l.n;
+    if(a.adamw){
+        adamw_update_cpu(l.weights, l.weight_updates, l.m, l.v, size, a.B1, a.B2, a.eps, decay, learning_rate, batch, a.t);
+        adamw_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        if(l.batch_normalize){
+            adamw_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+        return;
+    }
+    if(a.adam){
+        adam_update_cpu(l.weights, l.weight_updates, l.m, l.v, a.B1, a.B2, a.eps, decay, learning_rate, size, batch, a.t);
+        adam_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, a.B1, a.B2, a.eps, decay, learning_rate, l.n, batch, a.t);
+        if(l.batch_normalize){
+            adam_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, a.B1, a.B2, a.eps, decay, learning_rate, l.n, batch, a.t);
+        }
+        return;
+    }
     axpy_cpu(l.n, learning_rate/batch, l.bias_updates, 1, l.biases, 1);
     scal_cpu(l.n, momentum, l.bias_updates, 1);
 

@@ -1,4 +1,5 @@
 #include "convolutional_layer.h"
+#include "optimizer.h"
 #include "utils.h"
 #include "batchnorm_layer.h"
 #include "im2col.h"
@@ -233,6 +234,9 @@ convolutional_layer make_convolutional_layer_ext(int batch, int h, int w, int c,
     int i;
     convolutional_layer l = {0};
     l.type = CONVOLUTIONAL;
+    // the parser overrides this from the learning_rate key; a convolution built
+    // directly (the sub-layers of [crnn]) would otherwise have rate 0 and never train
+    l.learning_rate_scale = 1;
 
     l.groups = groups;
     l.h = h;
@@ -623,6 +627,23 @@ void update_convolutional_layer(convolutional_layer l, update_args a)
     float momentum = a.momentum;
     float decay = a.decay;
     int batch = a.batch;
+
+    if(a.adamw){
+        adamw_update_cpu(l.weights, l.weight_updates, l.m, l.v, l.nweights, a.B1, a.B2, a.eps, decay, learning_rate, batch, a.t);
+        adamw_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        if(l.batch_normalize){
+            adamw_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, l.n, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        }
+        return;
+    }
+    if(a.adam){
+        adam_update_cpu(l.weights, l.weight_updates, l.m, l.v, a.B1, a.B2, a.eps, decay, learning_rate, l.nweights, batch, a.t);
+        adam_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, a.B1, a.B2, a.eps, decay, learning_rate, l.n, batch, a.t);
+        if(l.batch_normalize){
+            adam_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, a.B1, a.B2, a.eps, decay, learning_rate, l.n, batch, a.t);
+        }
+        return;
+    }
 
     axpy_cpu(l.n, learning_rate/batch, l.bias_updates, 1, l.biases, 1);
     scal_cpu(l.n, momentum, l.bias_updates, 1);

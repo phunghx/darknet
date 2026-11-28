@@ -1,5 +1,6 @@
 #include "layer.h"
 #include "cuda.h"
+#include "optimizer.h"
 
 #include <stdlib.h>
 
@@ -12,6 +13,7 @@ void free_layer(layer l)
 #endif
         return;
     }
+    free_layer_ema(&l);
     if(l.cweights)           free(l.cweights);
     if(l.indexes)            free(l.indexes);
     if(l.input_layers)       free(l.input_layers);
@@ -53,12 +55,11 @@ void free_layer(layer l)
     if(l.r_cpu)              free(l.r_cpu);
     if(l.h_cpu)              free(l.h_cpu);
     if(l.binary_input)       free(l.binary_input);
-    if(l.type == LAYERNORM){
-        free(l.bias_m);
-        free(l.bias_v);
-        free(l.scale_m);
-        free(l.scale_v);
-    }
+    // the moments of adam and adamw, in every layer type that has them
+    if(l.bias_m)             free(l.bias_m);
+    if(l.bias_v)             free(l.bias_v);
+    if(l.scale_m)            free(l.scale_m);
+    if(l.scale_v)            free(l.scale_v);
 
 #ifdef GPU
     if(l.indexes_gpu)           cuda_free((float *)l.indexes_gpu);
@@ -101,11 +102,9 @@ void free_layer(layer l)
     if(l.rand_gpu)                cuda_free(l.rand_gpu);
     if(l.squared_gpu)             cuda_free(l.squared_gpu);
     if(l.norms_gpu)               cuda_free(l.norms_gpu);
-    if(l.type == LAYERNORM){
-        if(l.bias_m_gpu)          cuda_free(l.bias_m_gpu);
-        if(l.bias_v_gpu)          cuda_free(l.bias_v_gpu);
-        if(l.scale_m_gpu)         cuda_free(l.scale_m_gpu);
-        if(l.scale_v_gpu)         cuda_free(l.scale_v_gpu);
-    }
+    if(l.bias_m_gpu)              cuda_free(l.bias_m_gpu);
+    if(l.bias_v_gpu)              cuda_free(l.bias_v_gpu);
+    if(l.scale_m_gpu)             cuda_free(l.scale_m_gpu);
+    if(l.scale_v_gpu)             cuda_free(l.scale_v_gpu);
 #endif
 }

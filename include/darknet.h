@@ -107,6 +107,7 @@ typedef struct{
     float B2;
     float eps;
     int t;
+    int adamw;
 } update_args;
 
 struct network;
@@ -275,6 +276,9 @@ struct layer{
 
     float * m;
     float * v;
+    // weight EMA: one shadow per saved tensor, in layer_tensors order; NULL
+    // unless [net] ema is set (a CPU net fills ema, a GPU net ema_gpu)
+    float **ema;
     
     float * bias_m;
     float * bias_v;
@@ -375,6 +379,7 @@ struct layer{
     float *scale_m_gpu;
     float *bias_v_gpu;
     float *scale_v_gpu;
+    float **ema_gpu;
 
     float * combine_gpu;
     float * combine_delta_gpu;
@@ -440,7 +445,7 @@ struct layer{
 void free_layer(layer);
 
 typedef enum {
-    CONSTANT, STEP, EXP, POLY, STEPS, SIG, RANDOM
+    CONSTANT, STEP, EXP, POLY, STEPS, SIG, RANDOM, COSINE
 } learning_rate_policy;
 
 typedef struct network{
@@ -472,6 +477,10 @@ typedef struct network{
     float B1;
     float B2;
     float eps;
+    int adamw;          // decoupled weight decay, exclusive with adam
+    float min_lr;       // end rate of policy=cosine
+    float grad_norm_clip;   // 0 = off; the clip of the weights is `clip`
+    float ema;          // 0 = off
 
     int inputs;
     int outputs;
@@ -628,6 +637,25 @@ data select_data(data *orig, int *inds);
 void forward_network(network *net);
 void backward_network(network *net);
 void update_network(network *net);
+
+// Every saved tensor of a layer in weights-file order (recurrent sub-layers
+// expanded). g is the gradient buffer (minus the gradient summed over the
+// batch), NULL for tensors that are saved but not learned. p_gpu and g_gpu are
+// the device copies.
+typedef struct {
+    const char *name;
+    size_t n;
+    float *p, *g, *p_gpu, *g_gpu;
+} layer_tensor;
+#define LAYER_TENSOR_MAX 48
+int layer_tensors(layer *l, layer_tensor *t, int max);
+// sqrt of the sum over the learned tensors of (update / batch)^2, in double
+double grad_norm_network(network *net);
+// [net] ema: shadow := weights; shadow := e shadow + (1 - e) weights after each
+// update (done by update_network); ema_swap exchanges weights and shadow
+void ema_reset(network *net);
+void ema_update(network *net);
+void ema_swap(network *net);
 
 
 float dot_cpu(int N, float *X, int INCX, float *Y, int INCY);

@@ -1,13 +1,15 @@
 #include "convolutional_layer.h"
 #include "batchnorm_layer.h"
 #include "blas.h"
+#include "optimizer.h"
 #include <stdio.h>
 
-layer make_batchnorm_layer(int batch, int w, int h, int c)
+layer make_batchnorm_layer(int batch, int w, int h, int c, int adam)
 {
     fprintf(stderr, "Batch Normalization Layer: %d x %d x %d image\n", w,h,c);
     layer l = {0};
     l.type = BATCHNORM;
+    l.learning_rate_scale = 1;
     l.batch = batch;
     l.h = l.out_h = h;
     l.w = l.out_w = w;
@@ -38,11 +40,21 @@ layer make_batchnorm_layer(int batch, int w, int h, int c)
     l.mean_delta = calloc(c, sizeof(float));
     l.variance_delta = calloc(c, sizeof(float));
 
+    // the moments of an optimiser that has them
+    if(adam){
+        l.bias_m = calloc(c, sizeof(float));
+        l.bias_v = calloc(c, sizeof(float));
+        l.scale_m = calloc(c, sizeof(float));
+        l.scale_v = calloc(c, sizeof(float));
+    }
+
     l.forward = forward_batchnorm_layer;
     l.backward = backward_batchnorm_layer;
+    l.update = update_batchnorm_layer;
 #ifdef GPU
     l.forward_gpu = forward_batchnorm_layer_gpu;
     l.backward_gpu = backward_batchnorm_layer_gpu;
+    l.update_gpu = update_batchnorm_layer_gpu;
 
     l.output_gpu =  cuda_make_array(l.output, h * w * c * batch);
     l.delta_gpu =   cuda_make_array(l.delta, h * w * c * batch);
@@ -64,6 +76,12 @@ layer make_batchnorm_layer(int batch, int w, int h, int c)
 
     l.x_gpu = cuda_make_array(l.output, l.batch*l.outputs);
     l.x_norm_gpu = cuda_make_array(l.output, l.batch*l.outputs);
+    if(adam){
+        l.bias_m_gpu = cuda_make_array(l.bias_m, c);
+        l.bias_v_gpu = cuda_make_array(l.bias_v, c);
+        l.scale_m_gpu = cuda_make_array(l.scale_m, c);
+        l.scale_v_gpu = cuda_make_array(l.scale_v, c);
+    }
     #ifdef CUDNN
     cudnnCreateTensorDescriptor(&l.normTensorDesc);
     cudnnCreateTensorDescriptor(&l.dstTensorDesc);
@@ -73,6 +91,31 @@ layer make_batchnorm_layer(int batch, int w, int h, int c)
     #endif
 #endif
     return l;
+}
+
+// The scales and biases of update_convolutional_layer (no decay in SGD), and the
+// optimisers of the other layers on them.
+void update_batchnorm_layer(layer l, update_args a)
+{
+    float learning_rate = a.learning_rate*l.learning_rate_scale;
+    float momentum = a.momentum;
+    float decay = a.decay;
+    int batch = a.batch;
+
+    if(a.adamw){
+        adamw_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        adamw_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        return;
+    }
+    if(a.adam){
+        adam_update_cpu(l.biases, l.bias_updates, l.bias_m, l.bias_v, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+        adam_update_cpu(l.scales, l.scale_updates, l.scale_m, l.scale_v, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+        return;
+    }
+    axpy_cpu(l.c, learning_rate/batch, l.bias_updates, 1, l.biases, 1);
+    scal_cpu(l.c, momentum, l.bias_updates, 1);
+    axpy_cpu(l.c, learning_rate/batch, l.scale_updates, 1, l.scales, 1);
+    scal_cpu(l.c, momentum, l.scale_updates, 1);
 }
 
 void backward_scale_cpu(float *x_norm, float *delta, int batch, int n, int size, float *scale_updates)
@@ -181,15 +224,38 @@ void backward_batchnorm_layer(layer l, network net)
 
 void pull_batchnorm_layer(layer l)
 {
+    cuda_pull_array(l.biases_gpu, l.biases, l.c);
     cuda_pull_array(l.scales_gpu, l.scales, l.c);
     cuda_pull_array(l.rolling_mean_gpu, l.rolling_mean, l.c);
     cuda_pull_array(l.rolling_variance_gpu, l.rolling_variance, l.c);
 }
 void push_batchnorm_layer(layer l)
 {
+    cuda_push_array(l.biases_gpu, l.biases, l.c);
     cuda_push_array(l.scales_gpu, l.scales, l.c);
     cuda_push_array(l.rolling_mean_gpu, l.rolling_mean, l.c);
     cuda_push_array(l.rolling_variance_gpu, l.rolling_variance, l.c);
+}
+
+void update_batchnorm_layer_gpu(layer l, update_args a)
+{
+    float learning_rate = a.learning_rate*l.learning_rate_scale;
+    float momentum = a.momentum;
+    float decay = a.decay;
+    int batch = a.batch;
+
+    if(a.adamw){
+        adamw_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+        adamw_update_gpu(l.scales_gpu, l.scale_updates_gpu, l.scale_m_gpu, l.scale_v_gpu, l.c, a.B1, a.B2, a.eps, 0, learning_rate, batch, a.t);
+    }else if(a.adam){
+        adam_update_gpu(l.biases_gpu, l.bias_updates_gpu, l.bias_m_gpu, l.bias_v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+        adam_update_gpu(l.scales_gpu, l.scale_updates_gpu, l.scale_m_gpu, l.scale_v_gpu, a.B1, a.B2, a.eps, decay, learning_rate, l.c, batch, a.t);
+    }else{
+        axpy_gpu(l.c, learning_rate/batch, l.bias_updates_gpu, 1, l.biases_gpu, 1);
+        scal_gpu(l.c, momentum, l.bias_updates_gpu, 1);
+        axpy_gpu(l.c, learning_rate/batch, l.scale_updates_gpu, 1, l.scales_gpu, 1);
+        scal_gpu(l.c, momentum, l.scale_updates_gpu, 1);
+    }
 }
 
 void forward_batchnorm_layer_gpu(layer l, network net)

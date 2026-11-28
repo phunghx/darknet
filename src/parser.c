@@ -872,6 +872,160 @@ static void check_optimizer_support(list *sections, network *net)
     if(!(net->ema >= 0 && net->ema < 1)) error("ema must be in [0, 1)");
 }
 
+// 1 when a section of this type reads net->truth: the loss layers, [softmax]
+// unless it has noloss=1. The options are only looked at, not marked as used.
+static int section_reads_truth(LAYER_TYPE lt, list *options)
+{
+    node *o;
+    switch(lt){
+        case YOLO: case REGION: case DETECTION: case ISEG: case LOGXENT: case COST:
+            return 1;
+        case SOFTMAX:
+            for(o = options->front; o; o = o->next){
+                kvp *pair = (kvp *)o->val;
+                if(strcmp(pair->key, "noloss") == 0) return !(pair->val && atoi(pair->val));
+            }
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+// truth_block puts a layer in a block of the truth row (layout_truth). It only
+// makes sense on a layer that reads truth, it cannot be negative, and a net with
+// a truth=1 layer, which feeds the layers behind it its own output as truth, keeps
+// the layout it always had. All refused here, before any layer is built.
+static void check_truth_blocks(list *sections)
+{
+    node *n;
+    int keyed = 0, truth1 = 0;
+    char buff[256];
+    for(n = sections->front; n; n = n->next){
+        section *s = (section *)n->val;
+        LAYER_TYPE lt = string_to_layer_type(s->type);
+        node *o;
+        for(o = s->options->front; o; o = o->next){
+            kvp *pair = (kvp *)o->val;
+            if(strcmp(pair->key, "truth_block") != 0) continue;
+            if(!section_reads_truth(lt, s->options)){
+                snprintf(buff, sizeof(buff), "%s: reads no truth, truth_block not allowed", s->type);
+                error(buff);
+            }
+            if(pair->val && atoi(pair->val) < 0) error("truth_block must not be negative");
+            keyed = 1;
+            break;   // the first one is the one the parse reads
+        }
+        if(n == sections->front) continue;   // [net]
+        for(o = s->options->front; o; o = o->next){
+            kvp *pair = (kvp *)o->val;
+            if(strcmp(pair->key, "truth") != 0) continue;
+            if(pair->val && atoi(pair->val)) truth1 = 1;
+            break;
+        }
+    }
+    if(keyed && truth1) error("truth_block cannot be combined with truth=1");
+}
+
+static int layer_reads_truth(const layer *l)
+{
+    switch(l->type){
+        case YOLO: case REGION: case DETECTION: case ISEG: case LOGXENT: case COST:
+            return 1;
+        case SOFTMAX:
+            return !l->noloss;
+        default:
+            return 0;
+    }
+}
+
+// Where each loss layer finds its target in net->truth, one row of net->truths
+// floats per sample. The layers that read truth form blocks by truth_block number;
+// a block is as big as the layers in it, which must agree (truths if the layer has
+// it, else inputs). The blocks are laid out in increasing number, truth_offset being
+// the sum of the sizes of the blocks before the layer's own.
+//  - one block or none: every layer reads its own block from the start of the row,
+//    truth_stride is its size and net->truths what it always was, so the loss code
+//    indexes b*truth_stride + truth_offset exactly as it did b*truths or b*inputs
+//  - several blocks: truth_stride = net->truths = the sum of the sizes
+// A net with a truth=1 layer gets the layout of one block and no size check.
+// [softmax], [logistic] and [cost] read net->truth as one flat array of
+// batch*inputs floats, so a flat layer whose rows are not that array reads a copy:
+// truth_view gathers it into the scratch allocated here. Used by parse_network_cfg
+// and resize_network (a block can depend on the size of the net).
+void layout_truth(network *net)
+{
+    int i, j, nb = 0, total = 0, truth1 = 0;
+    int *num = calloc(net->n + 1, sizeof(int));    // the block numbers in use, ascending
+    int *size = calloc(net->n + 1, sizeof(int));   // and their sizes
+    char buff[256];
+    for(i = 0; i < net->n; ++i){
+        if(net->layers[i].truth) truth1 = 1;
+    }
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        int s = l->truths ? l->truths : l->inputs;
+        if(!layer_reads_truth(l)) continue;
+        for(j = 0; j < nb && num[j] < l->truth_block; ++j);
+        if(j < nb && num[j] == l->truth_block){
+            if(size[j] != s && !truth1){
+                snprintf(buff, sizeof(buff), "truth_block %d: layers differ in size", l->truth_block);
+                error(buff);
+            }
+            continue;
+        }
+        memmove(num + j + 1, num + j, (nb - j)*sizeof(int));
+        memmove(size + j + 1, size + j, (nb - j)*sizeof(int));
+        num[j] = l->truth_block;
+        size[j] = s;
+        ++nb;
+    }
+    for(j = 0; j < nb; ++j) total += size[j];
+
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        l->truth_offset = 0;
+        l->truth_stride = 0;
+        if(!layer_reads_truth(l)) continue;
+        if(nb > 1){
+            for(j = 0; num[j] != l->truth_block; ++j) l->truth_offset += size[j];
+            l->truth_stride = total;
+        } else {
+            l->truth_stride = l->truths ? l->truths : l->inputs;
+        }
+    }
+    net->truth_blocks = nb;
+    if(nb > 1){
+        net->truths = total;
+    } else {
+        layer out = get_network_output_layer(net);
+        net->truths = out.outputs;
+        if(net->layers[net->n-1].truths) net->truths = net->layers[net->n-1].truths;
+    }
+
+    free(net->truth_gather);
+    net->truth_gather = 0;
+    net->truth_gather_n = 0;
+#ifdef GPU
+    if(net->truth_gather_gpu) cuda_free(net->truth_gather_gpu);
+    net->truth_gather_gpu = 0;
+#endif
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        int flat = l->type == SOFTMAX || l->type == LOGXENT || l->type == COST;
+        if(!flat || !l->truth_stride) continue;
+        if(l->truth_stride == l->inputs && l->truth_offset == 0) continue;
+        if(l->batch*l->inputs > net->truth_gather_n) net->truth_gather_n = l->batch*l->inputs;
+    }
+    if(net->truth_gather_n){
+        net->truth_gather = calloc(net->truth_gather_n, sizeof(float));
+#ifdef GPU
+        if(net->gpu_index >= 0) net->truth_gather_gpu = cuda_make_array(0, net->truth_gather_n);
+#endif
+    }
+    free(num);
+    free(size);
+}
+
 network *parse_network_cfg(char *filename)
 {
     list *sections = read_cfg(filename);
@@ -885,6 +1039,7 @@ network *parse_network_cfg(char *filename)
     list *options = s->options;
     if(!is_network(s)) error("First section must be [net] or [network]");
     check_activation_support(sections);
+    check_truth_blocks(sections);
     parse_net_options(options, net);
     check_optimizer_support(sections, net);
 
@@ -976,6 +1131,7 @@ network *parse_network_cfg(char *filename)
         }
         l.clip = net->clip;
         l.truth = option_find_int_quiet(options, "truth", 0);
+        l.truth_block = option_find_int_quiet(options, "truth_block", 0);
         l.onlyforward = option_find_int_quiet(options, "onlyforward", 0);
         l.stopbackward = option_find_int_quiet(options, "stopbackward", 0);
         l.dontsave = option_find_int_quiet(options, "dontsave", 0);
@@ -1000,8 +1156,7 @@ network *parse_network_cfg(char *filename)
     free_list(sections);
     layer out = get_network_output_layer(net);
     net->outputs = out.outputs;
-    net->truths = out.outputs;
-    if(net->layers[net->n-1].truths) net->truths = net->layers[net->n-1].truths;
+    layout_truth(net);
     net->output = out.output;
     net->input = calloc(net->inputs*net->batch, sizeof(float));
     net->truth = calloc(net->truths*net->batch, sizeof(float));

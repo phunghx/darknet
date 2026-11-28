@@ -28,6 +28,7 @@ layer make_iseg_layer(int batch, int w, int h, int classes, int ids)
     l.outputs = h*w*l.c;
     l.inputs = l.outputs;
     l.truths = 90*(l.w*l.h+1);
+    l.truth_stride = l.truths;   // a layer built outside the parser reads its own row; layout_truth sets the block layout
     l.delta = calloc(batch*l.outputs, sizeof(float));
     l.output = calloc(batch*l.outputs, sizeof(float));
 
@@ -113,12 +114,12 @@ void forward_iseg_layer(const layer l, network net)
         for(i = 0; i < 90; ++i){
             fill_cpu(ids, 0, l.sums[i], 1);
             
-            int c = net.truth[b*l.truths + i*(l.w*l.h+1)];
+            int c = net.truth[(b*l.truth_stride + l.truth_offset) + i*(l.w*l.h+1)];
             if(c < 0) break;
             // add up metric embeddings for each instance
             for(k = 0; k < l.w*l.h; ++k){
                 int index = b*l.outputs + c*l.w*l.h + k;
-                float v = net.truth[b*l.truths + i*(l.w*l.h + 1) + 1 + k];
+                float v = net.truth[(b*l.truth_stride + l.truth_offset) + i*(l.w*l.h + 1) + 1 + k];
                 if(v){
                     l.delta[index] = v - l.output[index];
                     axpy_cpu(ids, 1, l.output + b*l.outputs + l.classes*l.w*l.h + k, l.w*l.h, l.sums[i], 1);
@@ -129,10 +130,10 @@ void forward_iseg_layer(const layer l, network net)
 
         float *mse = calloc(90, sizeof(float));
         for(i = 0; i < 90; ++i){
-            int c = net.truth[b*l.truths + i*(l.w*l.h+1)];
+            int c = net.truth[(b*l.truth_stride + l.truth_offset) + i*(l.w*l.h+1)];
             if(c < 0) break;
             for(k = 0; k < l.w*l.h; ++k){
-                float v = net.truth[b*l.truths + i*(l.w*l.h + 1) + 1 + k];
+                float v = net.truth[(b*l.truth_stride + l.truth_offset) + i*(l.w*l.h + 1) + 1 + k];
                 if(v){
                     int z;
                     float sum = 0;
@@ -164,7 +165,7 @@ void forward_iseg_layer(const layer l, network net)
         for(i = 0; i < 90; ++i){
             if(!l.counts[i]) continue;
             for(k = 0; k < l.w*l.h; ++k){
-                float v = net.truth[b*l.truths + i*(l.w*l.h + 1) + 1 + k];
+                float v = net.truth[(b*l.truth_stride + l.truth_offset) + i*(l.w*l.h + 1) + 1 + k];
                 if(v){
                     for(j = 0; j < 90; ++j){
                         if(!l.counts[j])continue;

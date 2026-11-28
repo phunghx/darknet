@@ -17,6 +17,7 @@ void compare_networks(network *n1, network *n2, data d);
 char *get_layer_string(LAYER_TYPE a);
 
 network *make_network(int n);
+network truth_view(layer l, network net, int gpu);
 
 
 float network_accuracy_multi(network *net, data d, int n);

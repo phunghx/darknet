@@ -81,6 +81,7 @@ void resize_cost_layer(cost_layer *l, int inputs)
 
 void forward_cost_layer(cost_layer l, network net)
 {
+    net = truth_view(l, net, 0);
     if (!net.truth) return;
     if(l.cost_type == MASKED){
         int i;
@@ -126,6 +127,7 @@ int float_abs_compare (const void * a, const void * b)
 
 void forward_cost_layer_gpu(cost_layer l, network net)
 {
+    net = truth_view(l, net, 1);
     if (!net.truth) return;
     if(l.smooth){
         scal_gpu(l.batch*l.inputs, (1-l.smooth), net.truth_gpu, 1);

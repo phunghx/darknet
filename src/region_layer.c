@@ -31,6 +31,7 @@ layer make_region_layer(int batch, int w, int h, int n, int classes, int coords)
     l.outputs = h*w*n*(classes + coords + 1);
     l.inputs = l.outputs;
     l.truths = 30*(l.coords + 1);
+    l.truth_stride = l.truths;   // a layer built outside the parser reads its own row; layout_truth sets the block layout
     l.delta = calloc(batch*l.outputs, sizeof(float));
     l.output = calloc(batch*l.outputs, sizeof(float));
     int i;
@@ -203,9 +204,9 @@ void forward_region_layer(const layer l, network net)
         if(l.softmax_tree){
             int onlyclass = 0;
             for(t = 0; t < 30; ++t){
-                box truth = float_to_box(net.truth + t*(l.coords + 1) + b*l.truths, 1);
+                box truth = float_to_box(net.truth + t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset), 1);
                 if(!truth.x) break;
-                int class = net.truth[t*(l.coords + 1) + b*l.truths + l.coords];
+                int class = net.truth[t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset) + l.coords];
                 float maxp = 0;
                 int maxi = 0;
                 if(truth.x > 100000 && truth.y > 100000){
@@ -240,7 +241,7 @@ void forward_region_layer(const layer l, network net)
                     box pred = get_region_box(l.output, l.biases, n, box_index, i, j, l.w, l.h, l.w*l.h);
                     float best_iou = 0;
                     for(t = 0; t < 30; ++t){
-                        box truth = float_to_box(net.truth + t*(l.coords + 1) + b*l.truths, 1);
+                        box truth = float_to_box(net.truth + t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset), 1);
                         if(!truth.x) break;
                         float iou = box_iou(pred, truth);
                         if (iou > best_iou) {
@@ -267,7 +268,7 @@ void forward_region_layer(const layer l, network net)
             }
         }
         for(t = 0; t < 30; ++t){
-            box truth = float_to_box(net.truth + t*(l.coords + 1) + b*l.truths, 1);
+            box truth = float_to_box(net.truth + t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset), 1);
 
             if(!truth.x) break;
             float best_iou = 0;
@@ -297,7 +298,7 @@ void forward_region_layer(const layer l, network net)
             float iou = delta_region_box(truth, l.output, l.biases, best_n, box_index, i, j, l.w, l.h, l.delta, l.coord_scale *  (2 - truth.w*truth.h), l.w*l.h);
             if(l.coords > 4){
                 int mask_index = entry_index(l, b, best_n*l.w*l.h + j*l.w + i, 4);
-                delta_region_mask(net.truth + t*(l.coords + 1) + b*l.truths + 5, l.output, l.coords - 4, mask_index, l.delta, l.w*l.h, l.mask_scale);
+                delta_region_mask(net.truth + t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset) + 5, l.output, l.coords - 4, mask_index, l.delta, l.w*l.h, l.mask_scale);
             }
             if(iou > .5) recall += 1;
             avg_iou += iou;
@@ -312,7 +313,7 @@ void forward_region_layer(const layer l, network net)
                 l.delta[obj_index] = l.object_scale * (0 - l.output[obj_index]);
             }
 
-            int class = net.truth[t*(l.coords + 1) + b*l.truths + l.coords];
+            int class = net.truth[t*(l.coords + 1) + (b*l.truth_stride + l.truth_offset) + l.coords];
             if (l.map) class = l.map[class];
             int class_index = entry_index(l, b, best_n*l.w*l.h + j*l.w + i, l.coords + 1);
             delta_region_class(l.output, l.delta, class_index, class, l.classes, l.softmax_tree, l.class_scale, l.w*l.h, &avg_cat, !l.softmax);

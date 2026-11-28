@@ -196,6 +196,39 @@ network *make_network(int n)
     return net;
 }
 
+// The truth a flat loss layer ([softmax], [logistic], [cost]) sees: its rows of
+// l.inputs floats, which sit at b*truth_stride + truth_offset of net.truth (the
+// device array when gpu is 1). When they are the first batch*inputs floats
+// already, net comes back unchanged and the layer runs as it always did.
+// Otherwise the rows are gathered, every call, into the net's scratch (the layer
+// may scale it, as the GPU [cost] does with smooth) and the copy of net that
+// comes back points at it. net.truth is 0 when only the input is being predicted.
+network truth_view(layer l, network net, int gpu)
+{
+    int b;
+    if(!net.truth) return net;
+    if(!l.truth_stride) return net;
+    if(l.truth_stride == l.inputs && l.truth_offset == 0) return net;
+    for(b = 0; b < l.batch; ++b){
+#ifdef GPU
+        if(gpu){
+            copy_gpu_offset(l.inputs, net.truth_gpu, b*l.truth_stride + l.truth_offset, 1, net.truth_gather_gpu, b*l.inputs, 1);
+            continue;
+        }
+#endif
+        memcpy(net.truth_gather + b*l.inputs, net.truth + b*l.truth_stride + l.truth_offset, l.inputs*sizeof(float));
+    }
+#ifdef GPU
+    if(gpu){
+        net.truth_gpu = net.truth_gather_gpu;
+        return net;
+    }
+#endif
+    (void)gpu;
+    net.truth = net.truth_gather;
+    return net;
+}
+
 void forward_network(network *netp)
 {
 #ifdef GPU
@@ -311,9 +344,19 @@ float train_network_datum(network *net)
     return error;
 }
 
+// With several truth blocks a row is the concatenation of all of them: data of
+// another width cannot be a row of this net.
+static void check_truth_cols(network *net, data d)
+{
+    if(net->truth_blocks > 1 && d.y.cols != net->truths){
+        error("train: d.y.cols must equal net->truths on a net with several truth blocks");
+    }
+}
+
 float train_network_sgd(network *net, data d, int n)
 {
     int batch = net->batch;
+    check_truth_cols(net, d);
 
     int i;
     float sum = 0;
@@ -328,6 +371,7 @@ float train_network_sgd(network *net, data d, int n)
 float train_network(network *net, data d)
 {
     assert(d.X.rows % net->batch == 0);
+    check_truth_cols(net, d);
     int batch = net->batch;
     int n = d.X.rows / batch;
 
@@ -435,8 +479,7 @@ int resize_network(network *net, int w, int h)
     layer out = get_network_output_layer(net);
     net->inputs = net->layers[0].inputs;
     net->outputs = out.outputs;
-    net->truths = out.outputs;
-    if(net->layers[net->n-1].truths) net->truths = net->layers[net->n-1].truths;
+    layout_truth(net);
     net->output = out.output;
     free(net->input);
     free(net->truth);
@@ -749,9 +792,11 @@ void free_network(network *net)
     free(net->layers);
     if(net->input) free(net->input);
     if(net->truth) free(net->truth);
+    if(net->truth_gather) free(net->truth_gather);
 #ifdef GPU
     if(net->input_gpu) cuda_free(net->input_gpu);
     if(net->truth_gpu) cuda_free(net->truth_gpu);
+    if(net->truth_gather_gpu) cuda_free(net->truth_gather_gpu);
 #endif
     free(net);
 }

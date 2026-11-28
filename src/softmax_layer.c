@@ -38,6 +38,7 @@ softmax_layer make_softmax_layer(int batch, int inputs, int groups)
 
 void forward_softmax_layer(const softmax_layer l, network net)
 {
+    net = truth_view(l, net, 0);
     if(l.softmax_tree){
         int i;
         int count = 0;
@@ -70,6 +71,7 @@ void pull_softmax_layer_output(const softmax_layer layer)
 
 void forward_softmax_layer_gpu(const softmax_layer l, network net)
 {
+    net = truth_view(l, net, 1);
     if(l.softmax_tree){
         softmax_tree(net.input_gpu, 1, l.batch, l.inputs, l.temperature, l.output_gpu, *l.softmax_tree);
         /*

@@ -164,6 +164,13 @@ struct layer{
     int steps;
     int hidden;
     int truth;
+    // Where the layer reads its target in net->truth (see layout_truth in
+    // parser.c). truth_block is the cfg key; truth_offset the start of that
+    // block in one sample's row and truth_stride the floats between two
+    // samples' rows, both in floats; truth_stride 0: the layer reads no truth.
+    int truth_block;
+    int truth_offset;
+    int truth_stride;
     float smooth;
     float dot;
     float angle;
@@ -485,6 +492,7 @@ typedef struct network{
     int inputs;
     int outputs;
     int truths;
+    int truth_blocks;   // distinct truth_block numbers of the layers that read truth
     int notruth;
     int h, w, c;
     int max_crop;
@@ -504,6 +512,8 @@ typedef struct network{
 
     float *input;
     float *truth;
+    float *truth_gather;    // scratch that truth_view gathers a flat layer's rows into
+    int truth_gather_n;     // its size in floats, 0 = none
     float *delta;
     float *workspace;
     int train;
@@ -514,6 +524,7 @@ typedef struct network{
 #ifdef GPU
     float *input_gpu;
     float *truth_gpu;
+    float *truth_gather_gpu;
     float *delta_gpu;
     float *output_gpu;
 #endif

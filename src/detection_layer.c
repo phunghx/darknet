@@ -29,6 +29,7 @@ detection_layer make_detection_layer(int batch, int inputs, int n, int side, int
     l.cost = calloc(1, sizeof(float));
     l.outputs = l.inputs;
     l.truths = l.side*l.side*(1+l.coords+l.classes);
+    l.truth_stride = l.truths;   // a layer built outside the parser reads its own row; layout_truth sets the block layout
     l.output = calloc(batch*l.outputs, sizeof(float));
     l.delta = calloc(batch*l.outputs, sizeof(float));
 
@@ -77,7 +78,7 @@ void forward_detection_layer(const detection_layer l, network net)
         for (b = 0; b < l.batch; ++b){
             int index = b*l.inputs;
             for (i = 0; i < locations; ++i) {
-                int truth_index = (b*locations + i)*(1+l.coords+l.classes);
+                int truth_index = b*l.truth_stride + l.truth_offset + i*(1+l.coords+l.classes);
                 int is_obj = net.truth[truth_index];
                 for (j = 0; j < l.n; ++j) {
                     int p_index = index + locations*l.classes + i*l.n + j;

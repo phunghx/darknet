@@ -37,6 +37,7 @@ layer make_logistic_layer(int batch, int inputs)
 
 void forward_logistic_layer(const layer l, network net)
 {
+    net = truth_view(l, net, 0);
     copy_cpu(l.outputs*l.batch, net.input, 1, l.output, 1);
     activate_array(l.output, l.outputs*l.batch, LOGISTIC);
     if(net.truth){
@@ -54,6 +55,7 @@ void backward_logistic_layer(const layer l, network net)
 
 void forward_logistic_layer_gpu(const layer l, network net)
 {
+    net = truth_view(l, net, 1);
     copy_gpu(l.outputs*l.batch, net.input_gpu, 1, l.output_gpu, 1);
     activate_array_gpu(l.output_gpu, l.outputs*l.batch, LOGISTIC);
     if(net.truth){

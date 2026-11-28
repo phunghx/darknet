@@ -145,6 +145,13 @@ struct layer{
     int flatten;
     int spatial;
     int pad;
+    // [convolutional] only: kernel size, stride, padding and dilation per axis.
+    // size, stride and pad keep the h-axis value; the convolution code reads
+    // these fields and never size, stride or pad.
+    int size_h, size_w;
+    int stride_h, stride_w;
+    int pad_h, pad_w;
+    int dilation_h, dilation_w;
     int sqrt;
     int flip;
     int index;

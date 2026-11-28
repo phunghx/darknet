@@ -72,6 +72,20 @@ static const h_row h_rows[] = {
     {"connected_softmax",   "tests/cfg/connected_softmax.cfg",   H_GRAD|H_PARITY|H_GOLDEN, H_XENT, 0},
     {"yolo",                "tests/cfg/yolo.cfg",                H_PARITY|H_GOLDEN,        H_OWN,  0},
     {"region",              "tests/cfg/region.cfg",              H_PARITY|H_FWD_ONLY|H_GOLDEN, H_OWN, 0},
+    // M1b: rectangular, per-axis strided and dilated convolution. conv_bn_dil_1x7
+    // (small n, GRAD) and conv_bn_dil_big (n = 4 * 4096 = 16384, PARITY) split the
+    // batch-norm rows as conv_bn_leaky_s1p1 and conv_bn_big do, for the reason above.
+    {"conv_1x7_pw3",        "tests/cfg/conv_1x7_pw3.cfg",        H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_7x1_ph3",        "tests/cfg/conv_7x1_ph3.cfg",        H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_dil2_3x3",       "tests/cfg/conv_dil2_3x3.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_dil_mixed",      "tests/cfg/conv_dil_mixed.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_stride_w2",      "tests/cfg/conv_stride_w2.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_bn_dil_1x7",     "tests/cfg/conv_bn_dil_1x7.cfg",     H_GRAD|H_GOLDEN,         H_L2,   0, 0.03f},
+    {"conv_bn_dil_big",     "tests/cfg/conv_bn_dil_big.cfg",     H_PARITY|H_GOLDEN,       H_L2,   0},
+    // Found by the M1b review: groups > 1 with dilation, a 1x1 kernel padded on one axis, valid 1xK / Kx1 kernels.
+    {"conv_groups_dil",     "tests/cfg/conv_groups_dil.cfg",     H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_1x1_padw",       "tests/cfg/conv_1x1_padw.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_1x3_valid",      "tests/cfg/conv_1x3_valid.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
 };
 #define H_NROWS ((int)(sizeof(h_rows) / sizeof(h_rows[0])))
 
@@ -288,7 +302,7 @@ static inline void h_fill_params(network *net, const h_row *r)
             h_tensor t[H_MAXT];
             int nt = h_tensors(l, t);
             int bn = l->batch_normalize;
-            int fan_in = l->type == CONVOLUTIONAL ? l->c / l->groups * l->size * l->size : l->inputs;
+            int fan_in = l->type == CONVOLUTIONAL ? l->c / l->groups * l->size_h * l->size_w : l->inputs;
             int large = l->activation == LEAKY || h_feeds_leaky_shortcut(net, i);
             float wamp = bn ? 1.7f / (float)sqrt((double)fan_in) : 0.69f / (float)sqrt((double)fan_in * m_in);
             float bias = large ? (bn ? 6.0f : 3.5f) : 0.3f;

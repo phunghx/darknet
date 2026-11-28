@@ -42,7 +42,7 @@ void average(int argc, char *argv[])
             layer l = net->layers[j];
             layer out = sum->layers[j];
             if(l.type == CONVOLUTIONAL){
-                int num = l.n*l.c*l.size*l.size;
+                int num = l.n*l.c*l.size_h*l.size_w;
                 axpy_cpu(l.n, 1, l.biases, 1, out.biases, 1);
                 axpy_cpu(num, 1, l.weights, 1, out.weights, 1);
                 if(l.batch_normalize){
@@ -61,7 +61,7 @@ void average(int argc, char *argv[])
     for(j = 0; j < net->n; ++j){
         layer l = sum->layers[j];
         if(l.type == CONVOLUTIONAL){
-            int num = l.n*l.c*l.size*l.size;
+            int num = l.n*l.c*l.size_h*l.size_w;
             scal_cpu(l.n, 1./n, l.biases, 1);
             scal_cpu(num, 1./n, l.weights, 1);
                 if(l.batch_normalize){
@@ -85,7 +85,7 @@ long numops(network *net)
     for(i = 0; i < net->n; ++i){
         layer l = net->layers[i];
         if(l.type == CONVOLUTIONAL){
-            ops += 2l * l.n * l.size*l.size*l.c/l.groups * l.out_h*l.out_w;
+            ops += 2l * l.n * l.size_h*l.size_w*l.c/l.groups * l.out_h*l.out_w;
         } else if(l.type == CONNECTED){
             ops += 2l * l.inputs * l.outputs;
         } else if (l.type == RNN){
@@ -195,11 +195,12 @@ void print_weights(char *cfgfile, char *weightfile, int n)
     layer l = net->layers[n];
     int i, j;
     //printf("[");
+    int area = l.type == CONVOLUTIONAL ? l.size_h*l.size_w : l.size*l.size;   // the other layers with weights are square
     for(i = 0; i < l.n; ++i){
         //printf("[");
-        for(j = 0; j < l.size*l.size*l.c; ++j){
+        for(j = 0; j < area*l.c; ++j){
             //if(j > 0) printf(",");
-            printf("%g ", l.weights[i*l.size*l.size*l.c + j]);
+            printf("%g ", l.weights[i*area*l.c + j]);
         }
         printf("\n");
         //printf("]%s\n", (i == l.n-1)?"":",");

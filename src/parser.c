@@ -176,6 +176,35 @@ layer parse_deconvolutional(list *options, size_params params)
 }
 
 
+// One axis of a convolution must have a positive output size. The C division
+// of a negative numerator truncates towards zero and would give 1.
+// Largest size, stride, dilation or padding of one axis; a bound well above any
+// real kernel that keeps every product in the checks below inside an int.
+#define CONV_AXIS_MAX 65536
+
+static void check_convolutional_axis(char *axis, int in, int size, int stride, int pad, int dilation)
+{
+    char buff[256];
+    if(size < 1 || stride < 1 || dilation < 1){
+        snprintf(buff, sizeof(buff), "convolutional layer: size_%s %d, stride_%s %d and dilation_%s %d must be at least 1", axis, size, axis, stride, axis, dilation);
+        error(buff);
+    }
+    if(pad < 0){
+        snprintf(buff, sizeof(buff), "convolutional layer: padding_%s %d must be at least 0 (size, stride and dilation must be at least 1)", axis, pad);
+        error(buff);
+    }
+    if(size > CONV_AXIS_MAX || stride > CONV_AXIS_MAX || dilation > CONV_AXIS_MAX || pad > CONV_AXIS_MAX){
+        snprintf(buff, sizeof(buff), "convolutional layer: size_%s %d, stride_%s %d, dilation_%s %d or padding_%s %d is too large (limit %d)", axis, size, axis, stride, axis, dilation, axis, pad, CONV_AXIS_MAX);
+        error(buff);
+    }
+    // long long: with the keys bounded above this cannot overflow, and an int
+    // product such as dilation*(size-1) could wrap negative and pass.
+    if((long long)in + 2LL*pad - (long long)dilation*(size - 1) - 1 < 0){
+        snprintf(buff, sizeof(buff), "convolutional layer: non-positive output size along %s (input %d, size %d, dilation %d, padding %d)", axis, in, size, dilation, pad);
+        error(buff);
+    }
+}
+
 convolutional_layer parse_convolutional(list *options, size_params params)
 {
     int n = option_find_int(options, "filters",1);
@@ -184,7 +213,20 @@ convolutional_layer parse_convolutional(list *options, size_params params)
     int pad = option_find_int_quiet(options, "pad",0);
     int padding = option_find_int_quiet(options, "padding",0);
     int groups = option_find_int_quiet(options, "groups", 1);
-    if(pad) padding = size/2;
+    int dilation = option_find_int_quiet(options, "dilation", 1);
+    // A per-axis key beats the square one. pad=1 pads each axis by
+    // dilation*(size/2), which is size/2 when dilation is 1, unless
+    // padding_h or padding_w is given.
+    int size_h = option_find_int_quiet(options, "size_h", size);
+    int size_w = option_find_int_quiet(options, "size_w", size);
+    int stride_h = option_find_int_quiet(options, "stride_h", stride);
+    int stride_w = option_find_int_quiet(options, "stride_w", stride);
+    int dilation_h = option_find_int_quiet(options, "dilation_h", dilation);
+    int dilation_w = option_find_int_quiet(options, "dilation_w", dilation);
+    int pad_h = pad ? dilation_h*(size_h/2) : padding;
+    int pad_w = pad ? dilation_w*(size_w/2) : padding;
+    pad_h = option_find_int_quiet(options, "padding_h", pad_h);
+    pad_w = option_find_int_quiet(options, "padding_w", pad_w);
 
     char *activation_s = option_find_str(options, "activation", "logistic");
     ACTIVATION activation = get_activation(activation_s);
@@ -199,7 +241,13 @@ convolutional_layer parse_convolutional(list *options, size_params params)
     int binary = option_find_int_quiet(options, "binary", 0);
     int xnor = option_find_int_quiet(options, "xnor", 0);
 
-    convolutional_layer layer = make_convolutional_layer(batch,h,w,c,n,groups,size,stride,padding,activation, batch_normalize, binary, xnor, params.net->adam);
+    check_convolutional_axis("h", h, size_h, stride_h, pad_h, dilation_h);
+    check_convolutional_axis("w", w, size_w, stride_w, pad_w, dilation_w);
+    if((binary || xnor) && (size_h != size_w || stride_h != stride_w || dilation_h != 1 || dilation_w != 1)){
+        error("binary and xnor need a square kernel, equal strides and no dilation");
+    }
+
+    convolutional_layer layer = make_convolutional_layer_ext(batch,h,w,c,n,groups,size_h,size_w,stride_h,stride_w,pad_h,pad_w,dilation_h,dilation_w,activation, batch_normalize, binary, xnor, params.net->adam);
     layer.flipped = option_find_int_quiet(options, "flipped", 0);
     layer.dot = option_find_float_quiet(options, "dot", 0);
 
@@ -930,8 +978,8 @@ void save_convolutional_weights_binary(layer l, FILE *fp)
         pull_convolutional_layer(l);
     }
 #endif
-    binarize_weights(l.weights, l.n, l.c*l.size*l.size, l.binary_weights);
-    int size = l.c*l.size*l.size;
+    binarize_weights(l.weights, l.n, l.c*l.size_h*l.size_w, l.binary_weights);
+    int size = l.c*l.size_h*l.size_w;
     int i, j, k;
     fwrite(l.biases, sizeof(float), l.n, fp);
     if (l.batch_normalize){
@@ -1139,7 +1187,7 @@ void load_convolutional_weights_binary(layer l, FILE *fp)
         fread(l.rolling_mean, sizeof(float), l.n, fp);
         fread(l.rolling_variance, sizeof(float), l.n, fp);
     }
-    int size = l.c*l.size*l.size;
+    int size = l.c*l.size_h*l.size_w;
     int i, j, k;
     for(i = 0; i < l.n; ++i){
         float mean = 0;
@@ -1168,7 +1216,7 @@ void load_convolutional_weights(layer l, FILE *fp)
         //return;
     }
     if(l.numload) l.n = l.numload;
-    int num = l.c/l.groups*l.n*l.size*l.size;
+    int num = l.c/l.groups*l.n*l.size_h*l.size_w;
     fread(l.biases, sizeof(float), l.n, fp);
     if (l.batch_normalize && (!l.dontloadscales)){
         fread(l.scales, sizeof(float), l.n, fp);
@@ -1204,7 +1252,7 @@ void load_convolutional_weights(layer l, FILE *fp)
     fread(l.weights, sizeof(float), num, fp);
     //if(l.c == 3) scal_cpu(num, 1./256, l.weights, 1);
     if (l.flipped) {
-        transpose_matrix(l.weights, l.c*l.size*l.size, l.n);
+        transpose_matrix(l.weights, l.c*l.size_h*l.size_w, l.n);
     }
     //if (l.binary) binarize_weights(l.weights, l.n, l.c*l.size*l.size, l.weights);
 #ifdef GPU

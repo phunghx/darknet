@@ -76,6 +76,44 @@ __device__ float stair_gradient_kernel(float x)
     return 1;
 }
 
+// gelu, gelu_tanh, silu, mish: the device twins of the functions in activations.h
+__device__ float stable_sigmoid_kernel(float x)
+{
+    if(x >= 0) return 1.f/(1.f + expf(-x));
+    float e = expf(x);
+    return e/(1.f + e);
+}
+__device__ float softplus_activate_kernel(float x)
+{
+    if(x > 0) return x + log1pf(expf(-x));
+    return log1pf(expf(x));
+}
+__device__ float gelu_activate_kernel(float x){return .5f*x*erfcf(-x*.70710678118654752f);}
+__device__ float gelu_gradient_preact_kernel(float z)
+{
+    return .5f*erfcf(-z*.70710678118654752f) + z*.39894228040143268f*expf(-.5f*z*z);
+}
+__device__ float gelu_tanh_activate_kernel(float x)
+{
+    return x*stable_sigmoid_kernel(1.5957691216057308f*(x + .044715f*x*x*x));
+}
+__device__ float gelu_tanh_gradient_preact_kernel(float z)
+{
+    float s = 1.5957691216057308f*(z + .044715f*z*z*z);
+    float ds = 1.5957691216057308f*(1.f + 3.f*.044715f*z*z);
+    float p = stable_sigmoid_kernel(s);
+    return p + z*p*stable_sigmoid_kernel(-s)*ds;
+}
+__device__ float silu_activate_kernel(float x){return x*stable_sigmoid_kernel(x);}
+__device__ float silu_gradient_preact_kernel(float z){return stable_sigmoid_kernel(z)*(1.f + z*stable_sigmoid_kernel(-z));}
+__device__ float mish_activate_kernel(float x){return x*tanhf(softplus_activate_kernel(x));}
+__device__ float mish_gradient_preact_kernel(float z)
+{
+    float s = softplus_activate_kernel(z);
+    float e = expf(-2.f*s);
+    return tanhf(s) + z*stable_sigmoid_kernel(z)*4.f*e/((1.f + e)*(1.f + e));
+}
+
 __device__ float activate_kernel(float x, ACTIVATION a)
 {
     switch(a){
@@ -107,6 +145,14 @@ __device__ float activate_kernel(float x, ACTIVATION a)
             return hardtan_activate_kernel(x);
         case LHTAN:
             return lhtan_activate_kernel(x);
+        case GELU:
+            return gelu_activate_kernel(x);
+        case GELU_TANH:
+            return gelu_tanh_activate_kernel(x);
+        case SILU:
+            return silu_activate_kernel(x);
+        case MISH:
+            return mish_activate_kernel(x);
     }
     return 0;
 }
@@ -142,6 +188,27 @@ __device__ float gradient_kernel(float x, ACTIVATION a)
             return hardtan_gradient_kernel(x);
         case LHTAN:
             return lhtan_gradient_kernel(x);
+        default:
+            // the pre-activation ones never get here: gradient_array_gpu refuses them
+            break;
+    }
+    return 0;
+}
+
+__device__ float gradient_preact_kernel(float z, ACTIVATION a)
+{
+    switch(a){
+        case GELU:
+            return gelu_gradient_preact_kernel(z);
+        case GELU_TANH:
+            return gelu_tanh_gradient_preact_kernel(z);
+        case SILU:
+            return silu_gradient_preact_kernel(z);
+        case MISH:
+            return mish_gradient_preact_kernel(z);
+        default:
+            // gradient_preact_array_gpu refuses every other activation
+            break;
     }
     return 0;
 }
@@ -193,6 +260,12 @@ __global__ void gradient_array_kernel(float *x, int n, ACTIVATION a, float *delt
     if(i < n) delta[i] *= gradient_kernel(x[i], a);
 }
 
+__global__ void gradient_preact_array_kernel(float *z, int n, ACTIVATION a, float *delta)
+{
+    int i = (blockIdx.x + blockIdx.y*gridDim.x) * blockDim.x + threadIdx.x;
+    if(i < n) delta[i] *= gradient_preact_kernel(z[i], a);
+}
+
 extern "C" void activate_array_gpu(float *x, int n, ACTIVATION a) 
 {
     activate_array_kernel<<<cuda_gridsize(n), BLOCK>>>(x, n, a);
@@ -201,6 +274,14 @@ extern "C" void activate_array_gpu(float *x, int n, ACTIVATION a)
 
 extern "C" void gradient_array_gpu(float *x, int n, ACTIVATION a, float *delta) 
 {
+    if(activation_uses_preact(a)) error("gradient_array_gpu: this activation needs the pre-activation (gradient_preact_array_gpu)");
     gradient_array_kernel<<<cuda_gridsize(n), BLOCK>>>(x, n, a, delta);
+    check_error(cudaPeekAtLastError());
+}
+
+extern "C" void gradient_preact_array_gpu(float *z, int n, ACTIVATION a, float *delta)
+{
+    if(!activation_uses_preact(a)) error("gradient_preact_array_gpu: this activation has no pre-activation gradient (gradient_array_gpu)");
+    gradient_preact_array_kernel<<<cuda_gridsize(n), BLOCK>>>(z, n, a, delta);
     check_error(cudaPeekAtLastError());
 }

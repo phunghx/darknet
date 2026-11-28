@@ -125,6 +125,7 @@ layer make_connected_layer(int batch, int inputs, int outputs, ACTIVATION activa
     }
 #endif
     l.activation = activation;
+    activation_alloc_preact(&l);
     fprintf(stderr, "connected                            %4d  ->  %4d\n", inputs, outputs);
     return l;
 }
@@ -163,12 +164,12 @@ void forward_connected_layer(layer l, network net)
     } else {
         add_bias(l.output, l.biases, l.batch, l.outputs, 1);
     }
-    activate_array(l.output, l.outputs*l.batch, l.activation);
+    activate_layer_output(l);
 }
 
 void backward_connected_layer(layer l, network net)
 {
-    gradient_array(l.output, l.outputs*l.batch, l.activation, l.delta);
+    gradient_layer_delta(l);
 
     if(l.batch_normalize){
         backward_batchnorm_layer(l, net);
@@ -302,13 +303,13 @@ void forward_connected_layer_gpu(layer l, network net)
     } else {
         add_bias_gpu(l.output_gpu, l.biases_gpu, l.batch, l.outputs, 1);
     }
-    activate_array_gpu(l.output_gpu, l.outputs*l.batch, l.activation);
+    activate_layer_output_gpu(l);
 }
 
 void backward_connected_layer_gpu(layer l, network net)
 {
     constrain_gpu(l.outputs*l.batch, 1, l.delta_gpu, 1);
-    gradient_array_gpu(l.output_gpu, l.outputs*l.batch, l.activation, l.delta_gpu);
+    gradient_layer_delta_gpu(l);
     if(l.batch_normalize){
         backward_batchnorm_layer_gpu(l, net);
     } else {

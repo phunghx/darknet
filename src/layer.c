@@ -35,6 +35,7 @@ void free_layer(layer l)
     if(l.weight_updates)     free(l.weight_updates);
     if(l.delta)              free(l.delta);
     if(l.output)             free(l.output);
+    if(l.preact)             free(l.preact);
     if(l.squared)            free(l.squared);
     if(l.norms)              free(l.norms);
     if(l.spatial_mean)       free(l.spatial_mean);
@@ -52,6 +53,12 @@ void free_layer(layer l)
     if(l.r_cpu)              free(l.r_cpu);
     if(l.h_cpu)              free(l.h_cpu);
     if(l.binary_input)       free(l.binary_input);
+    if(l.type == LAYERNORM){
+        free(l.bias_m);
+        free(l.bias_v);
+        free(l.scale_m);
+        free(l.scale_v);
+    }
 
 #ifdef GPU
     if(l.indexes_gpu)           cuda_free((float *)l.indexes_gpu);
@@ -89,9 +96,16 @@ void free_layer(layer l)
     if(l.scales_gpu)              cuda_free(l.scales_gpu);
     if(l.scale_updates_gpu)       cuda_free(l.scale_updates_gpu);
     if(l.output_gpu)              cuda_free(l.output_gpu);
+    if(l.preact_gpu)              cuda_free(l.preact_gpu);
     if(l.delta_gpu)               cuda_free(l.delta_gpu);
     if(l.rand_gpu)                cuda_free(l.rand_gpu);
     if(l.squared_gpu)             cuda_free(l.squared_gpu);
     if(l.norms_gpu)               cuda_free(l.norms_gpu);
+    if(l.type == LAYERNORM){
+        if(l.bias_m_gpu)          cuda_free(l.bias_m_gpu);
+        if(l.bias_v_gpu)          cuda_free(l.bias_v_gpu);
+        if(l.scale_m_gpu)         cuda_free(l.scale_m_gpu);
+        if(l.scale_v_gpu)         cuda_free(l.scale_v_gpu);
+    }
 #endif
 }

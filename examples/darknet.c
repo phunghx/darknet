@@ -55,6 +55,10 @@ void average(int argc, char *argv[])
                 axpy_cpu(l.outputs, 1, l.biases, 1, out.biases, 1);
                 axpy_cpu(l.outputs*l.inputs, 1, l.weights, 1, out.weights, 1);
             }
+            if(l.type == LAYERNORM){
+                axpy_cpu(l.c, 1, l.biases, 1, out.biases, 1);
+                axpy_cpu(l.c, 1, l.scales, 1, out.scales, 1);
+            }
         }
     }
     n = n+1;
@@ -73,6 +77,10 @@ void average(int argc, char *argv[])
         if(l.type == CONNECTED){
             scal_cpu(l.outputs, 1./n, l.biases, 1);
             scal_cpu(l.outputs*l.inputs, 1./n, l.weights, 1);
+        }
+        if(l.type == LAYERNORM){
+            scal_cpu(l.c, 1./n, l.biases, 1);
+            scal_cpu(l.c, 1./n, l.scales, 1);
         }
     }
     save_weights(sum, outfile);

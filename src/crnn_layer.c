@@ -1,4 +1,5 @@
 #include "crnn_layer.h"
+#include "activations.h"
 #include "convolutional_layer.h"
 #include "utils.h"
 #include "cuda.h"
@@ -28,6 +29,9 @@ static void increment_layer(layer *l, int steps)
 
 layer make_crnn_layer(int batch, int h, int w, int c, int hidden_filters, int output_filters, int steps, ACTIVATION activation, int batch_normalize)
 {
+    // increment_layer does not step a pre-activation: every step of the backward
+    // would use the last one.
+    if(activation_uses_preact(activation)) error("[crnn]: does not support gelu, gelu_tanh, silu or mish");
     fprintf(stderr, "CRNN Layer: %d x %d x %d image, %d filters\n", h,w,c,output_filters);
     batch = batch / steps;
     layer l = {0};

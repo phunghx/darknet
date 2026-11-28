@@ -385,6 +385,7 @@ convolutional_layer make_convolutional_layer_ext(int batch, int h, int w, int c,
 #endif
     l.workspace_size = get_workspace_size(l);
     l.activation = activation;
+    activation_alloc_preact(&l);
 
     if(size_h == size_w && stride_h == stride_w && dilation_h == 1 && dilation_w == 1){
         fprintf(stderr, "conv  %5d %2d x%2d /%2d  %4d x%4d x%4d   ->  %4d x%4d x%4d  %5.3f BFLOPs\n", n, size_h, size_w, stride_h, w, h, c, l.out_w, l.out_h, l.out_c, (2.0 * l.n * l.size_h*l.size_w*l.c/l.groups * l.out_h*l.out_w)/1000000000.);
@@ -456,24 +457,28 @@ void resize_convolutional_layer(convolutional_layer *l, int w, int h)
     }
 
 #ifdef GPU
-    cuda_free(l->delta_gpu);
-    cuda_free(l->output_gpu);
+    // a CPU layer (gpu_index < 0) has no GPU state
+    if(gpu_index >= 0){
+        cuda_free(l->delta_gpu);
+        cuda_free(l->output_gpu);
 
-    l->delta_gpu =  cuda_make_array(l->delta,  l->batch*l->outputs);
-    l->output_gpu = cuda_make_array(l->output, l->batch*l->outputs);
+        l->delta_gpu =  cuda_make_array(l->delta,  l->batch*l->outputs);
+        l->output_gpu = cuda_make_array(l->output, l->batch*l->outputs);
 
-    if(l->batch_normalize){
-        cuda_free(l->x_gpu);
-        cuda_free(l->x_norm_gpu);
+        if(l->batch_normalize){
+            cuda_free(l->x_gpu);
+            cuda_free(l->x_norm_gpu);
 
-        l->x_gpu = cuda_make_array(l->output, l->batch*l->outputs);
-        l->x_norm_gpu = cuda_make_array(l->output, l->batch*l->outputs);
-    }
+            l->x_gpu = cuda_make_array(l->output, l->batch*l->outputs);
+            l->x_norm_gpu = cuda_make_array(l->output, l->batch*l->outputs);
+        }
 #ifdef CUDNN
-    cudnn_convolutional_setup(l);
+        cudnn_convolutional_setup(l);
 #endif
+    }
 #endif
     l->workspace_size = get_workspace_size(*l);
+    activation_alloc_preact(l);
 }
 
 void add_bias(float *output, float *biases, int batch, int n, int size)
@@ -550,7 +555,7 @@ void forward_convolutional_layer(convolutional_layer l, network net)
         add_bias(l.output, l.biases, l.batch, l.n, l.out_h*l.out_w);
     }
 
-    activate_array(l.output, l.outputs*l.batch, l.activation);
+    activate_layer_output(l);
     if(l.binary || l.xnor) swap_binary(&l);
 }
 
@@ -561,7 +566,7 @@ void backward_convolutional_layer(convolutional_layer l, network net)
     int n = l.size_h*l.size_w*l.c/l.groups;
     int k = l.out_w*l.out_h;
 
-    gradient_array(l.output, l.outputs*l.batch, l.activation, l.delta);
+    gradient_layer_delta(l);
 
     if(l.batch_normalize){
         backward_batchnorm_layer(l, net);

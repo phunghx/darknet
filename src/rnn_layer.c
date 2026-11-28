@@ -1,4 +1,5 @@
 #include "rnn_layer.h"
+#include "activations.h"
 #include "connected_layer.h"
 #include "utils.h"
 #include "cuda.h"
@@ -28,6 +29,9 @@ static void increment_layer(layer *l, int steps)
 
 layer make_rnn_layer(int batch, int inputs, int outputs, int steps, ACTIVATION activation, int batch_normalize, int adam)
 {
+    // increment_layer does not step a pre-activation: every step of the backward
+    // would use the last one.
+    if(activation_uses_preact(activation)) error("[rnn]: does not support gelu, gelu_tanh, silu or mish");
     fprintf(stderr, "RNN Layer: %d inputs, %d outputs\n", inputs, outputs);
     batch = batch / steps;
     layer l = {0};

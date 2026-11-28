@@ -46,7 +46,9 @@ typedef struct{
 tree *read_tree(char *filename);
 
 typedef enum{
-    LOGISTIC, RELU, RELIE, LINEAR, RAMP, TANH, PLSE, LEAKY, ELU, LOGGY, STAIR, HARDTAN, LHTAN, SELU
+    LOGISTIC, RELU, RELIE, LINEAR, RAMP, TANH, PLSE, LEAKY, ELU, LOGGY, STAIR, HARDTAN, LHTAN, SELU,
+    // their derivative needs the pre-activation (activations.h: activation_uses_preact)
+    GELU, GELU_TANH, SILU, MISH
 } ACTIVATION;
 
 typedef enum{
@@ -87,7 +89,8 @@ typedef enum {
     UPSAMPLE,
     LOGXENT,
     L2NORM,
-    BLANK
+    BLANK,
+    LAYERNORM
 } LAYER_TYPE;
 
 typedef enum{
@@ -247,6 +250,12 @@ struct layer{
 
     float * delta;
     float * output;
+    // pre-activation of [convolutional], [connected], [shortcut] and [activation]
+    // layers with an activation that needs it; NULL for every other layer
+    float *preact, *preact_gpu;
+    // [layernorm]
+    int rms;
+    float eps;
     float * loss;
     float * squared;
     float * norms;

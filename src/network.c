@@ -20,6 +20,7 @@
 #include "yolo_layer.h"
 #include "normalization_layer.h"
 #include "batchnorm_layer.h"
+#include "layernorm_layer.h"
 #include "maxpool_layer.h"
 #include "reorg_layer.h"
 #include "avgpool_layer.h"
@@ -168,6 +169,8 @@ char *get_layer_string(LAYER_TYPE a)
             return "normalization";
         case BATCHNORM:
             return "batchnorm";
+        case LAYERNORM:
+            return "layernorm";
         default:
             break;
     }
@@ -358,8 +361,18 @@ void set_batch_network(network *net, int b)
 int resize_network(network *net, int w, int h)
 {
 #ifdef GPU
-    cuda_set_device(net->gpu_index);
-    cuda_free(net->workspace);
+    // A CPU net must not touch the GPU. The layer resize functions read the
+    // global gpu_index, which is set to the net's for them and put back below.
+    int caller_gpu_index = gpu_index;
+    if(net->gpu_index >= 0){
+        cuda_set_device(net->gpu_index);
+        cuda_free(net->workspace);
+        // stays NULL when no layer needs a workspace (cuDNN can need none), so
+        // the next resize does not free it twice
+        net->workspace = 0;
+    } else {
+        gpu_index = net->gpu_index;
+    }
 #endif
     int i;
     //if(w == net->w && h == net->h) return 0;
@@ -393,6 +406,8 @@ int resize_network(network *net, int w, int h)
             resize_avgpool_layer(&l, w, h);
         }else if(l.type == NORMALIZATION){
             resize_normalization_layer(&l, w, h);
+        }else if(l.type == LAYERNORM){
+            resize_layernorm_layer(&l, w, h);
         }else if(l.type == COST){
             resize_cost_layer(&l, inputs);
         }else{
@@ -428,6 +443,7 @@ int resize_network(network *net, int w, int h)
     }else {
         free(net->workspace);
         net->workspace = calloc(1, workspace_size);
+        gpu_index = caller_gpu_index;
     }
 #else
     free(net->workspace);
@@ -885,6 +901,9 @@ void merge_weights(layer l, layer base)
     } else if(l.type == CONNECTED) {
         axpy_cpu(l.outputs, 1, l.bias_updates, 1, base.biases, 1);
         axpy_cpu(l.outputs*l.inputs, 1, l.weight_updates, 1, base.weights, 1);
+    } else if(l.type == LAYERNORM) {
+        axpy_cpu(l.c, 1, l.bias_updates, 1, base.biases, 1);
+        axpy_cpu(l.c, 1, l.scale_updates, 1, base.scales, 1);
     }
 }
 
@@ -899,6 +918,9 @@ void scale_weights(layer l, float s)
     } else if(l.type == CONNECTED) {
         scal_cpu(l.outputs, s, l.biases, 1);
         scal_cpu(l.outputs*l.inputs, s, l.weights, 1);
+    } else if(l.type == LAYERNORM) {
+        scal_cpu(l.c, s, l.biases, 1);
+        scal_cpu(l.c, s, l.scales, 1);
     }
 }
 
@@ -912,6 +934,9 @@ void pull_weights(layer l)
     } else if(l.type == CONNECTED){
         cuda_pull_array(l.biases_gpu, l.bias_updates, l.outputs);
         cuda_pull_array(l.weights_gpu, l.weight_updates, l.outputs*l.inputs);
+    } else if(l.type == LAYERNORM){
+        cuda_pull_array(l.biases_gpu, l.bias_updates, l.c);
+        cuda_pull_array(l.scales_gpu, l.scale_updates, l.c);
     }
 }
 
@@ -924,6 +949,9 @@ void push_weights(layer l)
     } else if(l.type == CONNECTED){
         cuda_push_array(l.biases_gpu, l.biases, l.outputs);
         cuda_push_array(l.weights_gpu, l.weights, l.outputs*l.inputs);
+    } else if(l.type == LAYERNORM){
+        cuda_push_array(l.biases_gpu, l.biases, l.c);
+        cuda_push_array(l.scales_gpu, l.scales, l.c);
     }
 }
 
@@ -936,6 +964,9 @@ void distribute_weights(layer l, layer base)
     } else if (l.type == CONNECTED) {
         cuda_push_array(l.biases_gpu, base.biases, l.outputs);
         cuda_push_array(l.weights_gpu, base.weights, l.outputs*l.inputs);
+    } else if (l.type == LAYERNORM) {
+        cuda_push_array(l.biases_gpu, base.biases, l.c);
+        cuda_push_array(l.scales_gpu, base.scales, l.c);
     }
 }
 

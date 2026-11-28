@@ -41,6 +41,7 @@ typedef struct {
     h_loss loss;
     float eps;      // gradcheck step, 0 = default 1e-2
     float eps_in;   // gradcheck step of the input tensor, 0 = eps
+    int resize_w;   // h_load resizes the net to this width before filling, 0 = no
 } h_row;
 
 // Batch norm and parity: the CPU normalises with the unbiased variance
@@ -86,6 +87,29 @@ static const h_row h_rows[] = {
     {"conv_groups_dil",     "tests/cfg/conv_groups_dil.cfg",     H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"conv_1x1_padw",       "tests/cfg/conv_1x1_padw.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
     {"conv_1x3_valid",      "tests/cfg/conv_1x3_valid.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    // M1c: gelu, gelu_tanh, silu and mish behind [convolutional], [connected],
+    // [shortcut] and [activation], whose backward uses the pre-activation, and
+    // [layernorm] (rms 0 and 1). No residual row has a 1x1 convolution: the CPU
+    // and plain-GPU 1x1 backward overwrites the input delta. The act_fc_* deltas
+    // stay inside [-1, 1], where the GPU [connected] backward clips them.
+    {"act_conv_gelu",       "tests/cfg/act_conv_gelu.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_conv_gelu_tanh",  "tests/cfg/act_conv_gelu_tanh.cfg",  H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_conv_silu",       "tests/cfg/act_conv_silu.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_conv_mish",       "tests/cfg/act_conv_mish.cfg",       H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_fc_gelu",         "tests/cfg/act_fc_gelu.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_fc_gelu_tanh",    "tests/cfg/act_fc_gelu_tanh.cfg",    H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_fc_silu",         "tests/cfg/act_fc_silu.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_fc_mish",         "tests/cfg/act_fc_mish.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_shortcut_mish",   "tests/cfg/act_shortcut_mish.cfg",   H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"act_layer_gelu",      "tests/cfg/act_layer_gelu.cfg",      H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"conv_bn_silu",        "tests/cfg/conv_bn_silu.cfg",        H_GRAD|H_GOLDEN,         H_L2,   0, 0.03f},
+    {"conv_bn_silu_big",    "tests/cfg/conv_bn_silu_big.cfg",    H_PARITY|H_GOLDEN,       H_L2,   0},
+    {"ln_2d",               "tests/cfg/ln_2d.cfg",               H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"rms_2d",              "tests/cfg/rms_2d.cfg",              H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"ln_1d",               "tests/cfg/ln_1d.cfg",               H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"rms_1d",              "tests/cfg/rms_1d.cfg",              H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"ln_residual",         "tests/cfg/ln_residual.cfg",         H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0},
+    {"ln_resize",           "tests/cfg/ln_resize.cfg",           H_GRAD|H_PARITY|H_GOLDEN, H_L2,   0, 0, 20},
 };
 #define H_NROWS ((int)(sizeof(h_rows) / sizeof(h_rows[0])))
 
@@ -247,6 +271,11 @@ static inline int h_tensors(const layer *l, h_tensor *t)
             t[k++] = (h_tensor){"rolling_mean", l->rolling_mean, 0, n};
             t[k++] = (h_tensor){"rolling_variance", l->rolling_variance, 0, n};
         }
+    } else if (l->type == LAYERNORM) {
+        // rms keeps beta in the weights file but never uses or learns it
+        size_t n = (size_t)l->c;
+        t[k++] = (h_tensor){"biases", l->biases, l->rms ? 0 : l->bias_updates, n};
+        t[k++] = (h_tensor){"scales", l->scales, l->scale_updates, n};
     }
     return k;
 }
@@ -259,6 +288,29 @@ static inline int h_feeds_leaky_shortcut(const network *net, int i)
     for (j = i + 1; j < net->n; ++j) {
         const layer *s = &net->layers[j];
         if (s->type == SHORTCUT && s->activation == LEAKY && (j - 1 == i || s->index == i)) return 1;
+    }
+    return 0;
+}
+
+// The activations whose gradient needs the pre-activation (listed here, not
+// asked of the library).
+static inline int h_new_activation(ACTIVATION a)
+{
+    return a == GELU || a == GELU_TANH || a == SILU || a == MISH;
+}
+
+// 1 when layer i's output enters the pre-activation of such an activation: its
+// own, that of an [activation] layer behind it, or that of a [shortcut] that
+// sums it.
+static inline int h_feeds_new_activation(const network *net, int i)
+{
+    const layer *l = &net->layers[i];
+    int j;
+    if ((l->type == CONVOLUTIONAL || l->type == CONNECTED) && h_new_activation(l->activation)) return 1;
+    if (i + 1 < net->n && net->layers[i + 1].type == ACTIVE && h_new_activation(net->layers[i + 1].activation)) return 1;
+    for (j = i + 1; j < net->n; ++j) {
+        const layer *s = &net->layers[j];
+        if (s->type == SHORTCUT && h_new_activation(s->activation) && (j - 1 == i || s->index == i)) return 1;
     }
     return 0;
 }
@@ -285,6 +337,11 @@ static inline int h_feeds_leaky_shortcut(const network *net, int i)
 // by sqrt(var + eps) on the GPU and by sqrt(var) + eps on the CPU, and the two
 // agree only when var >> 1e-5 (the input of such a layer must vary across the
 // batch and the image).
+//
+// A layer that feeds a gelu, silu or mish gets a bias of +-1, so that their
+// pre-activations lie on both sides of zero, where all four differ from linear.
+// [layernorm] takes gamma in 0.75 +- 0.25 and a non-zero beta (also with rms,
+// which must ignore it).
 static inline void h_fill_params(network *net, const h_row *r)
 {
     double ms[64];
@@ -298,14 +355,14 @@ static inline void h_fill_params(network *net, const h_row *r)
         double m_in = i == 0 ? 1.0 / 3.0 : ms[i - 1];
         double act = l->activation == LEAKY ? 0.505 : 1.0;
         ms[i] = m_in;
-        if (l->type == CONVOLUTIONAL || l->type == CONNECTED) {
+        if (l->type == CONVOLUTIONAL || l->type == CONNECTED || l->type == LAYERNORM) {
             h_tensor t[H_MAXT];
             int nt = h_tensors(l, t);
             int bn = l->batch_normalize;
             int fan_in = l->type == CONVOLUTIONAL ? l->c / l->groups * l->size_h * l->size_w : l->inputs;
             int large = l->activation == LEAKY || h_feeds_leaky_shortcut(net, i);
             float wamp = bn ? 1.7f / (float)sqrt((double)fan_in) : 0.69f / (float)sqrt((double)fan_in * m_in);
-            float bias = large ? (bn ? 6.0f : 3.5f) : 0.3f;
+            float bias = large ? (bn ? 6.0f : 3.5f) : h_feeds_new_activation(net, i) ? 1.0f : 0.3f;
             for (k = 0; k < nt; ++k) {
                 uint32_t s = h_seed(r->name, (uint32_t)(i * 16 + k + 1));
                 size_t q;
@@ -318,6 +375,7 @@ static inline void h_fill_params(network *net, const h_row *r)
                 else h_fill_around(t[k].p, t[k].n, s, 1.0f, 0.5f);   // rolling_variance
             }
             ms[i] = act * ((double)bias * bias + (bn ? 0.6 : 0.16));
+            if (l->type == LAYERNORM) ms[i] = 0.6 + (l->rms ? 0.0 : (double)bias * bias);
         } else if (l->type == MAXPOOL) {
             ms[i] = 1.2 * m_in;
         } else if (l->type == UPSAMPLE) {
@@ -347,6 +405,10 @@ static inline network *h_load(const h_row *r, int gpu)
     gpu_index = gpu;
     network *net = parse_network_cfg((char *)r->cfg);
     gpu_index = gpu;
+    if (r->resize_w) {
+        resize_network(net, r->resize_w, net->h);
+        gpu_index = gpu;
+    }
     *net->seen = 0;
     if (gpu < 0) h_fill_params(net, r);
     return net;

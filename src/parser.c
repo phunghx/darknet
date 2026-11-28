@@ -6,6 +6,7 @@
 #include "activation_layer.h"
 #include "logistic_layer.h"
 #include "l2norm_layer.h"
+#include "layernorm_layer.h"
 #include "activations.h"
 #include "avgpool_layer.h"
 #include "batchnorm_layer.h"
@@ -79,6 +80,7 @@ LAYER_TYPE string_to_layer_type(char * type)
     if (strcmp(type, "[lrn]")==0
             || strcmp(type, "[normalization]")==0) return NORMALIZATION;
     if (strcmp(type, "[batchnorm]")==0) return BATCHNORM;
+    if (strcmp(type, "[layernorm]")==0) return LAYERNORM;
     if (strcmp(type, "[soft]")==0
             || strcmp(type, "[softmax]")==0) return SOFTMAX;
     if (strcmp(type, "[route]")==0) return ROUTE;
@@ -584,6 +586,16 @@ layer parse_batchnorm(list *options, size_params params)
     return l;
 }
 
+layer parse_layernorm(list *options, size_params params)
+{
+    float eps = option_find_float_quiet(options, "eps", .00001);
+    int rms = option_find_int_quiet(options, "rms", 0);
+    if(!(params.h && params.w && params.c)) error("Layer before layernorm layer must output image.");
+    if(!(eps > 0)) error("layernorm layer: eps must be positive");
+    layer l = make_layernorm_layer(params.batch, params.w, params.h, params.c, eps, rms, params.net->adam);
+    return l;
+}
+
 layer parse_shortcut(list *options, size_params params, network *net)
 {
     char *l = option_find(options, "from");
@@ -598,6 +610,7 @@ layer parse_shortcut(list *options, size_params params, network *net)
     char *activation_s = option_find_str(options, "activation", "linear");
     ACTIVATION activation = get_activation(activation_s);
     s.activation = activation;
+    activation_alloc_preact(&s);
     s.alpha = option_find_float_quiet(options, "alpha", 1);
     s.beta = option_find_float_quiet(options, "beta", 1);
     return s;
@@ -787,6 +800,42 @@ int is_network(section *s)
             || strcmp(s->type, "[network]")==0);
 }
 
+// 1 when an activation option names one whose gradient needs the pre-activation.
+static int names_preact_activation(const char *s)
+{
+    ACTIVATION a;
+    if(strcmp(s, "swish") == 0) return 1;
+    for(a = GELU; a <= MISH; ++a){
+        if(strcmp(s, get_activation_string(a)) == 0) return 1;
+    }
+    return 0;
+}
+
+// Only [convolutional], [connected], [shortcut] and [activation] keep the
+// pre-activation those gradients need: every other section naming one is
+// refused, before any layer is built. The option is only looked at, not marked
+// as used, so an older activation there is still reported as an unused field.
+static void check_activation_support(list *sections)
+{
+    node *n;
+    for(n = sections->front; n; n = n->next){
+        section *s = (section *)n->val;
+        LAYER_TYPE lt = string_to_layer_type(s->type);
+        if(lt == CONVOLUTIONAL || lt == CONNECTED || lt == SHORTCUT || lt == ACTIVE) continue;
+        node *o;
+        for(o = s->options->front; o; o = o->next){
+            kvp *pair = (kvp *)o->val;
+            if(strcmp(pair->key, "activation") != 0) continue;
+            if(pair->val && names_preact_activation(pair->val)){
+                char buff[256];
+                snprintf(buff, sizeof(buff), "%s: does not support activation %s", s->type, pair->val);
+                error(buff);
+            }
+            break;   // the first one is the one the parse functions read
+        }
+    }
+}
+
 network *parse_network_cfg(char *filename)
 {
     list *sections = read_cfg(filename);
@@ -799,6 +848,7 @@ network *parse_network_cfg(char *filename)
     section *s = (section *)n->val;
     list *options = s->options;
     if(!is_network(s)) error("First section must be [net] or [network]");
+    check_activation_support(sections);
     parse_net_options(options, net);
 
     params.h = net->h;
@@ -862,6 +912,8 @@ network *parse_network_cfg(char *filename)
             l = parse_normalization(options, params);
         }else if(lt == BATCHNORM){
             l = parse_batchnorm(options, params);
+        }else if(lt == LAYERNORM){
+            l = parse_layernorm(options, params);
         }else if(lt == MAXPOOL){
             l = parse_maxpool(options, params);
         }else if(lt == REORG){
@@ -1036,6 +1088,17 @@ void save_batchnorm_weights(layer l, FILE *fp)
     fwrite(l.rolling_variance, sizeof(float), l.c, fp);
 }
 
+void save_layernorm_weights(layer l, FILE *fp)
+{
+#ifdef GPU
+    if(gpu_index >= 0){
+        pull_layernorm_layer(l);
+    }
+#endif
+    fwrite(l.biases, sizeof(float), l.c, fp);
+    fwrite(l.scales, sizeof(float), l.c, fp);
+}
+
 void save_connected_weights(layer l, FILE *fp)
 {
 #ifdef GPU
@@ -1081,6 +1144,8 @@ void save_weights_upto(network *net, char *filename, int cutoff)
             save_connected_weights(l, fp);
         } if(l.type == BATCHNORM){
             save_batchnorm_weights(l, fp);
+        } if(l.type == LAYERNORM){
+            save_layernorm_weights(l, fp);
         } if(l.type == RNN){
             save_connected_weights(*(l.input_layer), fp);
             save_connected_weights(*(l.self_layer), fp);
@@ -1175,6 +1240,17 @@ void load_batchnorm_weights(layer l, FILE *fp)
 #ifdef GPU
     if(gpu_index >= 0){
         push_batchnorm_layer(l);
+    }
+#endif
+}
+
+void load_layernorm_weights(layer l, FILE *fp)
+{
+    fread(l.biases, sizeof(float), l.c, fp);
+    fread(l.scales, sizeof(float), l.c, fp);
+#ifdef GPU
+    if(gpu_index >= 0){
+        push_layernorm_layer(l);
     }
 #endif
 }
@@ -1302,6 +1378,9 @@ void load_weights_upto(network *net, char *filename, int start, int cutoff)
         }
         if(l.type == BATCHNORM){
             load_batchnorm_weights(l, fp);
+        }
+        if(l.type == LAYERNORM){
+            load_layernorm_weights(l, fp);
         }
         if(l.type == CRNN){
             load_convolutional_weights(*(l.input_layer), fp);

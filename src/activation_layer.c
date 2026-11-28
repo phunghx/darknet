@@ -31,6 +31,7 @@ layer make_activation_layer(int batch, int inputs, ACTIVATION activation)
     l.delta_gpu = cuda_make_array(l.delta, inputs*batch);
 #endif
     l.activation = activation;
+    activation_alloc_preact(&l);
     fprintf(stderr, "Activation Layer: %d inputs\n", inputs);
     return l;
 }
@@ -38,13 +39,20 @@ layer make_activation_layer(int batch, int inputs, ACTIVATION activation)
 void forward_activation_layer(layer l, network net)
 {
     copy_cpu(l.outputs*l.batch, net.input, 1, l.output, 1);
-    activate_array(l.output, l.outputs*l.batch, l.activation);
+    activate_layer_output(l);
 }
 
+// The activations that keep the pre-activation add into the input delta, so a
+// [shortcut] behind this layer keeps its share; the older ones overwrite it, as
+// upstream does.
 void backward_activation_layer(layer l, network net)
 {
-    gradient_array(l.output, l.outputs*l.batch, l.activation, l.delta);
-    copy_cpu(l.outputs*l.batch, l.delta, 1, net.delta, 1);
+    gradient_layer_delta(l);
+    if(!activation_uses_preact(l.activation)){
+        copy_cpu(l.outputs*l.batch, l.delta, 1, net.delta, 1);
+    } else if(net.delta){
+        axpy_cpu(l.outputs*l.batch, 1, l.delta, 1, net.delta, 1);
+    }
 }
 
 #ifdef GPU
@@ -52,12 +60,16 @@ void backward_activation_layer(layer l, network net)
 void forward_activation_layer_gpu(layer l, network net)
 {
     copy_gpu(l.outputs*l.batch, net.input_gpu, 1, l.output_gpu, 1);
-    activate_array_gpu(l.output_gpu, l.outputs*l.batch, l.activation);
+    activate_layer_output_gpu(l);
 }
 
 void backward_activation_layer_gpu(layer l, network net)
 {
-    gradient_array_gpu(l.output_gpu, l.outputs*l.batch, l.activation, l.delta_gpu);
-    copy_gpu(l.outputs*l.batch, l.delta_gpu, 1, net.delta_gpu, 1);
+    gradient_layer_delta_gpu(l);
+    if(!activation_uses_preact(l.activation)){
+        copy_gpu(l.outputs*l.batch, l.delta_gpu, 1, net.delta_gpu, 1);
+    } else if(net.delta_gpu){
+        axpy_gpu(l.outputs*l.batch, 1, l.delta_gpu, 1, net.delta_gpu, 1);
+    }
 }
 #endif

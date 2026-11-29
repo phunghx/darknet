@@ -43,7 +43,7 @@ int size_network(network *net)
     int count = 0;
     for(i = 0; i < net->n; ++i){
         layer l = net->layers[i];
-        if(l.type == YOLO || l.type == REGION || l.type == DETECTION){
+        if(l.type == YOLO || l.type == REGION || l.type == DETECTION || l.type == DETECT){
             count += l.outputs;
         }
     }
@@ -56,7 +56,7 @@ void remember_network(network *net)
     int count = 0;
     for(i = 0; i < net->n; ++i){
         layer l = net->layers[i];
-        if(l.type == YOLO || l.type == REGION || l.type == DETECTION){
+        if(l.type == YOLO || l.type == REGION || l.type == DETECTION || l.type == DETECT){
             memcpy(predictions[demo_index] + count, net->layers[i].output, sizeof(float) * l.outputs);
             count += l.outputs;
         }
@@ -73,7 +73,7 @@ detection *avg_predictions(network *net, int *nboxes)
     }
     for(i = 0; i < net->n; ++i){
         layer l = net->layers[i];
-        if(l.type == YOLO || l.type == REGION || l.type == DETECTION){
+        if(l.type == YOLO || l.type == REGION || l.type == DETECTION || l.type == DETECT){
             memcpy(l.output, avg + count, sizeof(float) * l.outputs);
             count += l.outputs;
         }

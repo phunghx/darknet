@@ -90,7 +90,8 @@ typedef enum {
     LOGXENT,
     L2NORM,
     BLANK,
-    LAYERNORM
+    LAYERNORM,
+    DETECT
 } LAYER_TYPE;
 
 typedef enum{
@@ -357,6 +358,13 @@ struct layer{
     tree *softmax_tree;
 
     size_t workspace_size;
+
+    // [detect] (detect_layer.h): the loss gains, the task-aligned assignment
+    // (exponents of the metric, candidates kept per ground truth), the clamp of
+    // the raw tw, th, and the window of ground-truth sizes (pixels of the net
+    // input) this head is trained on
+    float box_gain, cls_gain, tal_alpha, tal_beta, tmax, min_side, max_side;
+    int topk;
 
 #ifdef GPU
     int *indexes_gpu;
@@ -784,6 +792,8 @@ double what_time_is_it_now();
 image rotate_image(image m, float rad);
 void visualize_network(network *net);
 float box_iou(box a, box b);
+// IoU - rho^2/c^2 - alpha v (Zheng et al., CIoU); 1 for identical boxes, below 0 for disjoint ones
+float box_ciou(box a, box b);
 data load_all_cifar10();
 box_label *read_boxes(char *filename, int *n);
 box float_to_box(float *f, int stride);

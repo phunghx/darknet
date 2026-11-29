@@ -316,6 +316,91 @@ dbox diou(box a, box b)
 }
 
 
+// CIoU = IoU - rho^2/c^2 - alpha v. l = x - w/2, r = x + w/2 (y, h alike).
+//   I     iw*ih when both overlaps are positive, else 0
+//   IoU   I/(U + eps), U = area a + area b - I
+//   c^2   squared diagonal of the box enclosing both, + eps
+//   rho^2 squared distance of the centres
+//   v     4/pi^2 (atan2(wb, hb) - atan2(wa, ha))^2
+//   alpha v/(1 - IoU + v + eps)
+// Computed in double; g, when given, receives the gradient with respect to a's
+// x, y, w, h with alpha frozen. A min or max of two edges follows a when a is
+// strictly the smaller (larger), so at a tie the derivative is the one of b's edge.
+#define CIOU_EPS 1e-9
+#define CIOU_PI 3.14159265358979323846
+
+static double ciou_core(box a, box b, dbox *g)
+{
+    double al = (double)a.x - (double)a.w/2, ar = (double)a.x + (double)a.w/2;
+    double at = (double)a.y - (double)a.h/2, ab = (double)a.y + (double)a.h/2;
+    double bl = (double)b.x - (double)b.w/2, br = (double)b.x + (double)b.w/2;
+    double bt = (double)b.y - (double)b.h/2, bb = (double)b.y + (double)b.h/2;
+
+    // which edge of a bounds the overlap (s*) and the enclosing box (e*)
+    double sr = ar < br, sl = al > bl, st = ab < bb, su = at > bt;
+    double er = ar > br, el = al < bl, et = ab > bb, eu = at < bt;
+    double iw = (sr ? ar : br) - (sl ? al : bl);
+    double ih = (st ? ab : bb) - (su ? at : bt);
+    int inside = iw > 0 && ih > 0;
+    double inter = inside ? iw*ih : 0;
+    double area = (double)a.w*a.h;
+    double uni = area + (double)b.w*b.h - inter + CIOU_EPS;
+    double iou = inter/uni;
+
+    double cw = (er ? ar : br) - (el ? al : bl);
+    double ch = (et ? ab : bb) - (eu ? at : bt);
+    double c2 = cw*cw + ch*ch + CIOU_EPS;
+    double rho2 = ((double)a.x - b.x)*((double)a.x - b.x) + ((double)a.y - b.y)*((double)a.y - b.y);
+
+    double ta = atan2((double)a.w, (double)a.h), tb = atan2((double)b.w, (double)b.h);
+    double v = 4/(CIOU_PI*CIOU_PI)*(tb - ta)*(tb - ta);
+    double alpha = v/(1 - iou + v + CIOU_EPS);
+
+    if(g){
+        // d iw/dx = sr - sl, d iw/dw = (sr + sl)/2; d ih/dy = st - su, d ih/dh = (st + su)/2
+        double di_x = inside ? (sr - sl)*ih : 0;
+        double di_w = inside ? .5*(sr + sl)*ih : 0;
+        double di_y = inside ? iw*(st - su) : 0;
+        double di_h = inside ? iw*.5*(st + su) : 0;
+        // dU = d(area a) - dI
+        double du_x = -di_x, du_y = -di_y, du_w = (double)a.h - di_w, du_h = (double)a.w - di_h;
+        double diou_x = (di_x*uni - inter*du_x)/(uni*uni);
+        double diou_y = (di_y*uni - inter*du_y)/(uni*uni);
+        double diou_w = (di_w*uni - inter*du_w)/(uni*uni);
+        double diou_h = (di_h*uni - inter*du_h)/(uni*uni);
+
+        double drho_x = 2*((double)a.x - b.x), drho_y = 2*((double)a.y - b.y);
+        double dc_x = 2*cw*(er - el), dc_w = 2*cw*.5*(er + el);
+        double dc_y = 2*ch*(et - eu), dc_h = 2*ch*.5*(et + eu);
+        double drc_x = (drho_x*c2 - rho2*dc_x)/(c2*c2);
+        double drc_y = (drho_y*c2 - rho2*dc_y)/(c2*c2);
+        double drc_w = (0 - rho2*dc_w)/(c2*c2);
+        double drc_h = (0 - rho2*dc_h)/(c2*c2);
+
+        double den = (double)a.w*a.w + (double)a.h*a.h;
+        double dv_w = den > 0 ? -8/(CIOU_PI*CIOU_PI)*(tb - ta)*a.h/den : 0;
+        double dv_h = den > 0 ? 8/(CIOU_PI*CIOU_PI)*(tb - ta)*a.w/den : 0;
+
+        g->dx = (float)(diou_x - drc_x);
+        g->dy = (float)(diou_y - drc_y);
+        g->dw = (float)(diou_w - drc_w - alpha*dv_w);
+        g->dh = (float)(diou_h - drc_h - alpha*dv_h);
+    }
+    return iou - rho2/c2 - alpha*v;
+}
+
+float box_ciou(box a, box b)
+{
+    return (float)ciou_core(a, b, 0);
+}
+
+dbox dciou(box a, box b)
+{
+    dbox d;
+    ciou_core(a, b, &d);
+    return d;
+}
+
 void do_nms(box *boxes, float **probs, int total, int classes, float thresh)
 {
     int i, j, k;

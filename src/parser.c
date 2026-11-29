@@ -28,6 +28,7 @@
 #include "parser.h"
 #include "region_layer.h"
 #include "yolo_layer.h"
+#include "detect_layer.h"
 #include "iseg_layer.h"
 #include "reorg_layer.h"
 #include "rnn_layer.h"
@@ -55,6 +56,7 @@ LAYER_TYPE string_to_layer_type(char * type)
     if (strcmp(type, "[detection]")==0) return DETECTION;
     if (strcmp(type, "[region]")==0) return REGION;
     if (strcmp(type, "[yolo]")==0) return YOLO;
+    if (strcmp(type, "[detect]")==0) return DETECT;
     if (strcmp(type, "[iseg]")==0) return ISEG;
     if (strcmp(type, "[local]")==0) return LOCAL;
     if (strcmp(type, "[conv]")==0
@@ -389,6 +391,47 @@ layer parse_yolo(list *options, size_params params)
             a = strchr(a, ',')+1;
         }
     }
+    return l;
+}
+
+// [detect]: see detect_layer.c. The input must be (4 + classes) channels of the image the layer
+// in front of it makes; every head of a net must have the same classes (make_network_boxes sizes
+// the probabilities of all detections by the last layer).
+layer parse_detect(list *options, size_params params)
+{
+    int classes = option_find_int(options, "classes", 80);
+    int max = option_find_int_quiet(options, "max", 90);
+    int topk = option_find_int_quiet(options, "topk", 10);
+    float tal_alpha = option_find_float_quiet(options, "tal_alpha", .5);
+    float tal_beta = option_find_float_quiet(options, "tal_beta", 6);
+    float box_gain = option_find_float_quiet(options, "box_gain", 7.5);
+    float cls_gain = option_find_float_quiet(options, "cls_gain", .5);
+    float tmax = option_find_float_quiet(options, "tmax", 6);
+    float min_side = option_find_float_quiet(options, "min_side", 0);
+    float max_side = option_find_float_quiet(options, "max_side", 1e9);
+    int i;
+    if(classes <= 0) error("[detect]: classes must be positive");
+    if(max <= 0) error("[detect]: max must be positive");
+    if(topk <= 0) error("[detect]: topk must be positive");
+    if(!(tmax > 0)) error("[detect]: tmax must be positive");
+    if(!(box_gain >= 0 && cls_gain >= 0 && tal_alpha >= 0 && tal_beta >= 0)) error("[detect]: gains and tal exponents must not be negative");
+    if(!(max_side > min_side)) error("[detect]: max_side must exceed min_side");
+    if(!(params.h && params.w) || params.c != 4 + classes || params.inputs != params.h*params.w*params.c) error("[detect]: input must have 4 + classes channels");
+    for(i = 0; i < params.index; ++i){
+        layer *o = params.net->layers + i;
+        if(o->type == DETECT && o->classes != classes) error("[detect]: layers disagree on classes");
+    }
+    layer l = make_detect_layer(params.batch, params.w, params.h, classes, max);
+    l.jitter = option_find_float(options, "jitter", .2);
+    l.random = option_find_int_quiet(options, "random", 0);
+    l.topk = topk;
+    l.tal_alpha = tal_alpha;
+    l.tal_beta = tal_beta;
+    l.box_gain = box_gain;
+    l.cls_gain = cls_gain;
+    l.tmax = tmax;
+    l.min_side = min_side;
+    l.max_side = max_side;
     return l;
 }
 
@@ -878,7 +921,7 @@ static int section_reads_truth(LAYER_TYPE lt, list *options)
 {
     node *o;
     switch(lt){
-        case YOLO: case REGION: case DETECTION: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case ISEG: case LOGXENT: case COST:
             return 1;
         case SOFTMAX:
             for(o = options->front; o; o = o->next){
@@ -929,7 +972,7 @@ static void check_truth_blocks(list *sections)
 static int layer_reads_truth(const layer *l)
 {
     switch(l->type){
-        case YOLO: case REGION: case DETECTION: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case ISEG: case LOGXENT: case COST:
             return 1;
         case SOFTMAX:
             return !l->noloss;
@@ -1093,6 +1136,8 @@ network *parse_network_cfg(char *filename)
             l = parse_region(options, params);
         }else if(lt == YOLO){
             l = parse_yolo(options, params);
+        }else if(lt == DETECT){
+            l = parse_detect(options, params);
         }else if(lt == ISEG){
             l = parse_iseg(options, params);
         }else if(lt == DETECTION){

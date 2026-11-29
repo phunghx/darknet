@@ -1,0 +1,50 @@
+# written by tools/gen_map_golden.py --write: do not edit
+set	rand_small
+set	jitter
+set	bounds
+set	exact_recall
+set	ties
+set	maxdets
+set	crowds
+set	nogt
+set	emptydets
+set	catnogt
+set	jsonstyle
+tool	tools/gen_map_golden.py	1ef2c90d32681758
+tool	tools/coco2tsv.py	0ba445fe30f61e61
+file	tests/golden/map_bounds.exp	8477	5bc51e263122f756
+file	tests/golden/map_bounds.json	7660	7805aedb95a064cd
+file	tests/golden/map_bounds.tsv	1499	c9037d31abab0767
+file	tests/golden/map_catnogt.exp	15209	39150fe0e53ab503
+file	tests/golden/map_catnogt.json	2767	e1f5bb8c42600d20
+file	tests/golden/map_catnogt.tsv	752	d1ac1e2c23b31582
+file	tests/golden/map_consts.txt	856	8be4d0f9f37c6ade
+file	tests/golden/map_crowds.exp	12833	f2a47302201d252c
+file	tests/golden/map_crowds.json	24802	03f3ab10a574a589
+file	tests/golden/map_crowds.tsv	5446	b6da327fb4d2eaf7
+file	tests/golden/map_emptydets.exp	8667	e9d3baac8baada23
+file	tests/golden/map_emptydets.json	4	957bcb65661cdaa7
+file	tests/golden/map_emptydets.tsv	1454	d0dd4716e3279e0c
+file	tests/golden/map_exact_recall.exp	32128	df201c1639674de0
+file	tests/golden/map_exact_recall.json	130938	f35091fa29da0ee6
+file	tests/golden/map_exact_recall.tsv	27673	7b048d1a3775ce1f
+file	tests/golden/map_jitter.exp	28019	a6e9656b502f9fb3
+file	tests/golden/map_jitter.json	109095	dc78810561fd2567
+file	tests/golden/map_jitter.tsv	42545	005d0624b5de0a04
+file	tests/golden/map_jsonstyle.exp	11248	84636d86fa50f63c
+file	tests/golden/map_jsonstyle.json	8795	b8a4b762be29393c
+file	tests/golden/map_jsonstyle.tsv	1975	61b44efbe6e869cd
+file	tests/golden/map_maxdets.exp	7557	ed24690f517caf83
+file	tests/golden/map_maxdets.json	82802	a495b8cd48d21183
+file	tests/golden/map_maxdets.tsv	2720	f19082c8606a9f45
+file	tests/golden/map_nogt.exp	9054	71d4260a3d28241b
+file	tests/golden/map_nogt.json	2652	835c69eae7a1a794
+file	tests/golden/map_nogt.tsv	122	51ee04e7875f91f3
+file	tests/golden/map_rand_small.exp	15766	832fdfd6d8c2fefc
+file	tests/golden/map_rand_small.json	12396	a10d261ea630defc
+file	tests/golden/map_rand_small.tsv	3461	a964d63b0bc542c6
+file	tests/golden/map_roundtrip.json	1014	5a78fb71ca20ec5d
+file	tests/golden/map_roundtrip.tsv	142	6efaa83be7a02aa3
+file	tests/golden/map_ties.exp	13973	34ea616915702a8c
+file	tests/golden/map_ties.json	43535	d0f0038850445335
+file	tests/golden/map_ties.tsv	6512	c4b346b06fb12aee

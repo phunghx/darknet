@@ -1,0 +1,79 @@
+{
+ "info": {
+  "description": "reader round trip",
+  "version": "1"
+ },
+ "licenses": [],
+ "images": [
+  {
+   "id": 7,
+   "width": 640,
+   "height": 480,
+   "file_name": "000000000007.jpg",
+   "extra": [
+    1,
+    {
+     "a": null
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "width": 500,
+   "height": 375,
+   "file_name": "000000000003.jpg"
+  }
+ ],
+ "categories": [
+  {
+   "id": 18,
+   "name": "dog",
+   "supercategory": "animal"
+  },
+  {
+   "id": 1,
+   "name": "person é人",
+   "supercategory": "person"
+  }
+ ],
+ "annotations": [
+  {
+   "id": 11,
+   "image_id": 7,
+   "category_id": 18,
+   "bbox": [
+    0.30000000000000004,
+    702.1057499999998,
+    1e-05,
+    10
+   ],
+   "area": 4321.5,
+   "iscrowd": 1,
+   "segmentation": [
+    [
+     1.5,
+     2.5,
+     3.5,
+     4.5,
+     5.5,
+     6.5
+    ]
+   ],
+   "extra_key": "x"
+  },
+  {
+   "id": 12,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    100.25,
+    200.5,
+    30.125,
+    40.0625
+   ],
+   "area": 987.0,
+   "iscrowd": 0,
+   "segmentation": []
+  }
+ ]
+}

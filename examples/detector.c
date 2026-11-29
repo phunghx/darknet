@@ -1,4 +1,5 @@
 #include "darknet.h"
+#include "map.h"
 
 static int coco_ids[] = {1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,27,28,31,32,33,34,35,36,37,38,39,40,41,42,43,44,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,67,70,72,73,74,75,76,77,78,79,80,81,82,84,85,86,87,88,89,90};
 
@@ -154,18 +155,10 @@ void train_detector(char *datacfg, char *cfgfile, char *weightfile, int *gpus, i
 }
 
 
-static int get_coco_image_id(char *filename)
-{
-    char *p = strrchr(filename, '/');
-    char *c = strrchr(filename, '_');
-    if(c) p = c;
-    return atoi(p+1);
-}
-
 static void print_cocos(FILE *fp, char *image_path, detection *dets, int num_boxes, int classes, int w, int h)
 {
     int i, j;
-    int image_id = get_coco_image_id(image_path);
+    int image_id = coco_image_id_from_path(image_path);
     for(i = 0; i < num_boxes; ++i){
         float xmin = dets[i].bbox.x - dets[i].bbox.w/2.;
         float xmax = dets[i].bbox.x + dets[i].bbox.w/2.;
@@ -361,7 +354,9 @@ void validate_detector_flip(char *datacfg, char *cfgfile, char *weightfile, char
 }
 
 
-void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *outfile)
+// The inference loop of `valid` and `map`. coco_only: ignore the eval key and write the COCO JSON (the
+// network must have 80 classes). Returns the path of the JSON (malloc'ed) when one was written, else 0.
+static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile, char *outfile, int coco_only)
 {
     int j;
     list *options = read_data_cfg(datacfg);
@@ -383,9 +378,13 @@ void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *out
 
     layer l = net->layers[net->n-1];
     int classes = l.classes;
+    if(coco_only && classes != 80){
+        fprintf(stderr, "map: the network has %d classes, the COCO category table has 80\n", classes);
+        return 0;
+    }
 
     char buff[1024];
-    char *type = option_find_str(options, "eval", "voc");
+    char *type = coco_only ? "coco" : option_find_str(options, "eval", "voc");
     FILE *fp = 0;
     FILE **fps = 0;
     int coco = 0;
@@ -394,6 +393,10 @@ void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *out
         if(!outfile) outfile = "coco_results";
         snprintf(buff, 1024, "%s/%s.json", prefix, outfile);
         fp = fopen(buff, "w");
+        if(!fp){
+            fprintf(stderr, "Couldn't open file: %s\n", buff);
+            exit(1);
+        }
         fprintf(fp, "[\n");
         coco = 1;
     } else if(0==strcmp(type, "imagenet")){
@@ -432,7 +435,7 @@ void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *out
     //args.type = IMAGE_DATA;
     args.type = LETTERBOX_DATA;
 
-    for(t = 0; t < nthreads; ++t){
+    for(t = 0; t < nthreads && t < m; ++t){   // t < m: a list of fewer than nthreads images must not read past it
         args.path = paths[i+t];
         args.im = &buf[t];
         args.resized = &buf_resized[t];
@@ -479,12 +482,88 @@ void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *out
         if(fps) fclose(fps[j]);
     }
     if(coco){
-        fseek(fp, -2, SEEK_CUR); 
-        fprintf(fp, "\n]\n");
+        if(ftell(fp) == 2){
+            // no detection: "[\n" is all there is, and the fseek below would overwrite the '['
+            fprintf(fp, "]\n");
+        } else {
+            fseek(fp, -2, SEEK_CUR); 
+            fprintf(fp, "\n]\n");
+        }
         fclose(fp);
     }
     fprintf(stderr, "Total Detection Time: %f Seconds\n", what_time_is_it_now() - start);
+    return coco ? strdup(buff) : 0;
 }
+
+void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *outfile)
+{
+    free(detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 0));
+}
+
+// darknet detector map <data> <cfg> <weights> [-out name]: the loop of `valid` with eval=coco, then the AP
+// against the ground truth named by the gt key of the data file (the TSV of tools/coco2tsv.py).
+// Order: data file, gt key, TSV read and checked, network, inference, evaluation: the cheap refusals first.
+static void map_detector(char *datacfg, char *cfgfile, char *weightfile, char *outfile)
+{
+    char err[512];
+    map_gt *gt = 0;
+    char *json;
+    FILE *probe = fopen(datacfg, "r");
+    if(!probe){
+        fprintf(stderr, "map: cannot open the data file %s\n", datacfg);
+        exit(1);
+    }
+    fclose(probe);
+    list *options = read_data_cfg(datacfg);
+    char *gtpath = option_find_str(options, "gt", 0);
+    if(!gtpath){
+        fprintf(stderr, "map: %s has no gt key (the ground-truth TSV that tools/coco2tsv.py writes)\n", datacfg);
+        exit(1);
+    }
+    if(map_gt_read(gtpath, &gt, err, sizeof err)){
+        fprintf(stderr, "%s\n", err);
+        exit(1);
+    }
+    json = detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 1);
+    if(!json){
+        map_gt_free(gt);
+        exit(1);
+    }
+    if(map_run(gt, json, 0, stdout, err, sizeof err)){
+        fprintf(stderr, "%s\n", err);
+        exit(1);
+    }
+    map_gt_free(gt);
+    free(json);
+}
+
+// darknet detector mapjson <gt.tsv> <results.json> [raw]: evaluation only, no network and no GPU.
+// Exit 0; 1 on a refusal (message on stderr, nothing on stdout); 2 with a usage message on stderr.
+// (An argument deleted by main's -i / -nogpu parsing leaves a NULL in argv.)
+static void mapjson_command(int argc, char **argv)
+{
+    char err[512];
+    map_gt *gt = 0;
+    char *gtpath = argc > 3 ? argv[3] : 0;
+    char *json = argc > 4 ? argv[4] : 0;
+    char *flag = argc > 5 ? argv[5] : 0;
+    if(!gtpath || !json || (flag && 0 != strcmp(flag, "raw"))){
+        fprintf(stderr, "usage: %s detector mapjson <gt.tsv> <results.json> [raw]\n", argv[0]);
+        exit(2);
+    }
+    if(map_gt_read(gtpath, &gt, err, sizeof err)){
+        fprintf(stderr, "%s\n", err);
+        exit(1);
+    }
+    if(map_run(gt, json, flag != 0, stdout, err, sizeof err)){
+        fprintf(stderr, "%s\n", err);
+        map_gt_free(gt);
+        exit(1);
+    }
+    map_gt_free(gt);
+    exit(0);
+}
+
 
 void validate_detector_recall(char *cfgfile, char *weightfile)
 {
@@ -794,7 +873,12 @@ void run_detector(int argc, char **argv)
     int cam_index = find_int_arg(argc, argv, "-c", 0);
     int frame_skip = find_int_arg(argc, argv, "-s", 0);
     int avg = find_int_arg(argc, argv, "-avg", 3);
+    if(argc > 2 && argv[2] && 0==strcmp(argv[2], "mapjson")) mapjson_command(argc, argv);
     if(argc < 4){
+        if(argc > 2 && argv[2] && 0==strcmp(argv[2], "map")){
+            fprintf(stderr, "usage: %s %s map <data> <cfg> <weights> [-out name]\n", argv[0], argv[1]);
+            exit(2);
+        }
         fprintf(stderr, "usage: %s %s [train/test/valid] [cfg] [weights (optional)]\n", argv[0], argv[1]);
         return;
     }
@@ -836,6 +920,13 @@ void run_detector(int argc, char **argv)
     if(0==strcmp(argv[2], "test")) test_detector(datacfg, cfg, weights, filename, thresh, hier_thresh, outfile, fullscreen);
     else if(0==strcmp(argv[2], "train")) train_detector(datacfg, cfg, weights, gpus, ngpus, clear);
     else if(0==strcmp(argv[2], "valid")) validate_detector(datacfg, cfg, weights, outfile);
+    else if(0==strcmp(argv[2], "map")){
+        if(!cfg){
+            fprintf(stderr, "usage: %s %s map <data> <cfg> <weights> [-out name]\n", argv[0], argv[1]);
+            exit(2);
+        }
+        map_detector(datacfg, cfg, weights, outfile);
+    }
     else if(0==strcmp(argv[2], "valid2")) validate_detector_flip(datacfg, cfg, weights, outfile);
     else if(0==strcmp(argv[2], "recall")) validate_detector_recall(cfg, weights);
     else if(0==strcmp(argv[2], "demo")) {

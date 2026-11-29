@@ -6,6 +6,7 @@
 # Environment:
 #   REMOTE_DRY_RUN=1          print the mkdir, rsync and container commands (prefix "DRY: "), run none
 #   REMOTE_GPU_MODE=runtime   use --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=<gpu> instead of --gpus
+#   REMOTE_DATA=1             also mount $HOME/yolo-data of the server, read only, at /yolo-data
 #
 # The command is quoted word by word and runs without a shell wrapper; for shell
 # syntax pass it as: bash -c '...'
@@ -62,6 +63,11 @@ done
 # $(id -u), $(id -g) and $HOME stay unexpanded here and expand on the server.
 # shellcheck disable=SC2016
 RUN_TAIL='--entrypoint "" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME/Research/YOLO:/work/yolo" -w /work/yolo'
+# REMOTE_DATA=1 also mounts the datasets of the server, $HOME/yolo-data, read only at /yolo-data
+if [ "${REMOTE_DATA:-}" = "1" ]; then
+    # shellcheck disable=SC2016
+    RUN_TAIL+=' -v "$HOME/yolo-data:/yolo-data:ro"'
+fi
 RUN_CMD="docker run --rm --name $NAME $GPU_ARGS $RUN_TAIL $IMAGE$ARGV_Q"
 
 if [ "${REMOTE_DRY_RUN:-}" = "1" ]; then

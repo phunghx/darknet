@@ -3,6 +3,7 @@
 #include "blas.h"
 #include "box.h"
 #include "cuda.h"
+#include "proto_layer.h"
 #include "utils.h"
 #include "yolo_layer.h"
 
@@ -38,6 +39,10 @@
 //    sums over the batch)
 // *l.cost is the sum of the losses of the images.
 //
+// With mask=NM the input has NM more planes after the classes, raw coefficients (never activated). The mask
+// loss of the positives (cell, ground-truth row, t > 0) of the image is added to its loss and its delta is
+// added to the coefficient planes and to the delta of the [proto] layer: see proto_layer.h.
+//
 // Known limit (task-aligned assignment as specified, M2a review): a ground truth whose candidate
 // cells all decode to a box with CIoU <= 0 has no positive. No box delta then pulls any box toward
 // it, and the class loss alone drives the scores of its class to 0 (a stuck state that the loss
@@ -49,13 +54,18 @@
 
 layer make_detect_layer(int batch, int w, int h, int classes, int max_boxes)
 {
+    return make_detect_layer_ext(batch, w, h, classes, max_boxes, 0);
+}
+
+layer make_detect_layer_ext(int batch, int w, int h, int classes, int max_boxes, int nm)
+{
     layer l = {0};
     l.type = DETECT;
 
     l.batch = batch;
     l.h = h;
     l.w = w;
-    l.c = 4 + classes;
+    l.c = 4 + classes + nm;
     l.out_w = l.w;
     l.out_h = l.h;
     l.out_c = l.c;
@@ -71,6 +81,9 @@ layer make_detect_layer(int batch, int w, int h, int classes, int max_boxes)
     l.tmax = 6;
     l.min_side = 0;
     l.max_side = 1e9;
+    l.mask_n = nm;
+    l.mask_gain = 2.5;
+    l.coords = nm ? 4 + nm : 0;   // make_network_boxes gives every detection coords - 4 floats of mask
     l.cost = calloc(1, sizeof(float));
     l.outputs = l.c*l.w*l.h;
     l.inputs = l.outputs;
@@ -134,6 +147,7 @@ static box detect_box(const float *out, int i, int j, int w, int h, float tmax)
 typedef struct {
     box b;
     int cls;
+    int row;   // its row in the truth block (the plane of a mask loss holds row + 1)
 } detect_gt;
 
 typedef struct {
@@ -175,6 +189,7 @@ static double detect_image(const layer l, network net, int b)
         gts[ngt].b.w = w;
         gts[ngt].b.h = h;
         gts[ngt].cls = (int)cls;
+        gts[ngt].row = t;
         ++ngt;
     }
 
@@ -294,6 +309,24 @@ static double detect_image(const layer l, network net, int b)
         }
     }
 
+    double result = (l.box_gain*box_loss + l.cls_gain*cls_loss) / norm;
+
+    // the positives that train a mask: kept by the assignment, with a weight t > 0
+    if(l.mask_n){
+        int npos = 0;
+        int *pcell = malloc(hw*sizeof(int));
+        int *prow = malloc(hw*sizeof(int));
+        for(i = 0; i < hw; ++i){
+            if(owner[i] < 0 || !(tcell[i] > 0)) continue;
+            pcell[npos] = i;
+            prow[npos] = gts[owner[i]].row;
+            ++npos;
+        }
+        result += detect_mask_loss(l, net, b, npos, pcell, prow, norm);
+        free(pcell);
+        free(prow);
+    }
+
     free(gts);
     free(kept);
     free(nkept);
@@ -301,7 +334,7 @@ static double detect_image(const layer l, network net, int b)
     free(owner);
     free(owner_u);
     free(tcell);
-    return (l.box_gain*box_loss + l.cls_gain*cls_loss) / norm;
+    return result;
 }
 
 // l.output holds the activated values: zero the delta, then, when training, build the loss
@@ -365,6 +398,9 @@ int get_detect_detections(layer l, int w, int h, int netw, int neth, float thres
         dets[count].bbox = detect_box(l.output, i % l.w, i / l.w, l.w, l.h, l.tmax);
         dets[count].objectness = best;
         dets[count].classes = l.classes;
+        if(l.mask_n && dets[count].mask){
+            for(k = 0; k < l.mask_n; ++k) dets[count].mask[k] = l.output[(4 + l.classes + k)*hw + i];
+        }
         for(k = 0; k < l.classes; ++k){
             float p = l.output[(4 + k)*hw + i];
             dets[count].prob[k] = (p > thresh) ? p : 0;
@@ -390,6 +426,11 @@ void forward_detect_layer_gpu(const layer l, network net)
     detect_loss(l, net);
     if(!net.train) return;
     cuda_push_array(l.delta_gpu, l.delta, l.batch*l.outputs);
+    if(l.mask_n){
+        // the host delta of the [proto] layer holds the total of the heads so far: the last head leaves the whole sum
+        layer proto = net.layers[l.proto_layer];
+        cuda_push_array(proto.delta_gpu, proto.delta, proto.batch*proto.outputs);
+    }
 }
 
 void backward_detect_layer_gpu(const layer l, network net)

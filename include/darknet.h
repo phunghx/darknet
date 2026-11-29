@@ -91,7 +91,8 @@ typedef enum {
     L2NORM,
     BLANK,
     LAYERNORM,
-    DETECT
+    DETECT,
+    PROTO
 } LAYER_TYPE;
 
 typedef enum{
@@ -365,6 +366,10 @@ struct layer{
     // input) this head is trained on
     float box_gain, cls_gain, tal_alpha, tal_beta, tmax, min_side, max_side;
     int topk;
+    // [detect] with mask coefficients (proto_layer.h): the number of coefficient planes (0: none), the
+    // index of the [proto] layer they are multiplied with, the weight of the mask loss
+    int mask_n, proto_layer;
+    float mask_gain;
 
 #ifdef GPU
     int *indexes_gpu;

@@ -670,6 +670,7 @@ static int tr_reads_truth(const layer *l)
 {
     switch (l->type) {
     case YOLO: case REGION: case DETECTION: case DETECT: case ISEG: case LOGXENT: case COST: return 1;
+    case PROTO: return 1;
     case SOFTMAX: return !l->noloss;
     default: return 0;
     }

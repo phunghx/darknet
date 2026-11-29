@@ -7,7 +7,8 @@
 //      is the box evaluation, equal to M2b's output byte for byte
 //   47 refusals: a version 1 TSV with segm, a detection with a wrong size, a bad mask string, a bbox run on a file without bbox: exit 1,
 //      nothing on stdout; `segm segm`, `bbox segm`, `mask`, `rawx` and a missing path: exit 2 with the usage
-//   48 map with a data file that says iou_type = segm or foo: exit 1 with the message, before the cfg or the TSV is read
+//   48 map with a data file that says iou_type = foo: exit 1 with the message, before the cfg or the TSV is read; iou_type = segm is accepted
+//      (M2c2: the TSV is read next, as for bbox: tests/maskcli.c runs it)
 #include "map.h"
 
 #include <math.h>
@@ -297,16 +298,17 @@ static void sc_map_cases(void)
     static const char foo[] = "classes = 80\nvalid = obj/segmcli_none.txt\nnames = data/coco.names\neval = coco\ngt = obj/segmcli_nothere.tsv\niou_type = foo\n";
     static const char bbox[] = "classes = 80\nvalid = obj/segmcli_none.txt\nnames = data/coco.names\neval = coco\ngt = obj/segmcli_nothere.tsv\niou_type = bbox\n";
     static const char none[] = "classes = 80\nvalid = obj/segmcli_none.txt\nnames = data/coco.names\neval = coco\ngt = obj/segmcli_nothere.tsv\n";
-    // a data file with iou_type = segm (or anything but bbox): exit 1, the message, before the TSV (which does not exist) or the cfg (which does not exist)
+    // a data file with iou_type = segm: M2c2 writes masks, so the TSV (which does not exist) is read next, as for bbox, and the cfg (which does not exist) not yet
     sc_write("obj/segmcli_segm.data", segm, sizeof segm - 1);
-    sc_refused_case("48 iou_type = segm", "map obj/segmcli_segm.data obj/segmcli_no_such.cfg", 1, "map: iou_type segm needs mask output, which this build cannot write (use mapjson on a result file)", 0, -1);
+    sc_refused_case("48 iou_type = segm", "map obj/segmcli_segm.data obj/segmcli_no_such.cfg", 1, "obj/segmcli_nothere.tsv", 0, 0);
     {
         char *err = sc_slurp("obj/segmcli_stderr.txt", 0);
-        SC_CHECK(err && !strstr(err, "segmcli_nothere") && !strstr(err, "segmcli_no_such"), "48 iou_type = segm: the TSV or the cfg was read first: '%s'", err ? err : "(none)");
+        SC_CHECK(err && !strstr(err, "segmcli_no_such"), "48 iou_type = segm: the cfg was read before the TSV: '%s'", err ? err : "(none)");
         free(err);
     }
+    // anything but bbox and segm: exit 1, the message, before the TSV (which does not exist) or the cfg (which does not exist)
     sc_write("obj/segmcli_foo.data", foo, sizeof foo - 1);
-    sc_refused_case("48 iou_type = foo", "map obj/segmcli_foo.data obj/segmcli_no_such.cfg", 1, "map: iou_type foo needs mask output, which this build cannot write (use mapjson on a result file)", 0, -1);
+    sc_refused_case("48 iou_type = foo", "map obj/segmcli_foo.data obj/segmcli_no_such.cfg", 1, "map: iou_type foo must be bbox or segm", 0, -1);
     {
         char *err = sc_slurp("obj/segmcli_stderr.txt", 0);
         SC_CHECK(err && !strstr(err, "segmcli_nothere") && !strstr(err, "segmcli_no_such"), "48 iou_type = foo: the TSV or the cfg was read first: '%s'", err ? err : "(none)");

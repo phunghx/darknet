@@ -29,6 +29,7 @@
 #include "region_layer.h"
 #include "yolo_layer.h"
 #include "detect_layer.h"
+#include "proto_layer.h"
 #include "iseg_layer.h"
 #include "reorg_layer.h"
 #include "rnn_layer.h"
@@ -57,6 +58,7 @@ LAYER_TYPE string_to_layer_type(char * type)
     if (strcmp(type, "[region]")==0) return REGION;
     if (strcmp(type, "[yolo]")==0) return YOLO;
     if (strcmp(type, "[detect]")==0) return DETECT;
+    if (strcmp(type, "[proto]")==0) return PROTO;
     if (strcmp(type, "[iseg]")==0) return ISEG;
     if (strcmp(type, "[local]")==0) return LOCAL;
     if (strcmp(type, "[conv]")==0
@@ -395,8 +397,9 @@ layer parse_yolo(list *options, size_params params)
 }
 
 // [detect]: see detect_layer.c. The input must be (4 + classes) channels of the image the layer
-// in front of it makes; every head of a net must have the same classes (make_network_boxes sizes
-// the probabilities of all detections by the last layer).
+// in front of it makes (4 + classes + mask with mask=NM); every head of a net must have the same classes
+// and the same mask and proto (make_network_boxes sizes the probabilities and the masks of all
+// detections by the last layer).
 layer parse_detect(list *options, size_params params)
 {
     int classes = option_find_int(options, "classes", 80);
@@ -409,19 +412,53 @@ layer parse_detect(list *options, size_params params)
     float tmax = option_find_float_quiet(options, "tmax", 6);
     float min_side = option_find_float_quiet(options, "min_side", 0);
     float max_side = option_find_float_quiet(options, "max_side", 1e9);
+    int mask = option_find_int_quiet(options, "mask", 0);
+    char *proto_key = option_find(options, "proto");
+    char *gain_key = option_find(options, "mask_gain");
+    float mask_gain = option_find_float_quiet(options, "mask_gain", 2.5);
+    long proto_raw = 0;   // the layer number as written
+    int proto;
     int i;
+    if(proto_key){
+        char *end = 0;
+        proto_raw = strtol(proto_key, &end, 10);
+        if(end == proto_key || *end || proto_raw < -1000000 || proto_raw > 1000000) error("[detect]: proto must be a layer number");
+    }
+    proto = (int)proto_raw;
     if(classes <= 0) error("[detect]: classes must be positive");
     if(max <= 0) error("[detect]: max must be positive");
     if(topk <= 0) error("[detect]: topk must be positive");
     if(!(tmax > 0)) error("[detect]: tmax must be positive");
     if(!(box_gain >= 0 && cls_gain >= 0 && tal_alpha >= 0 && tal_beta >= 0)) error("[detect]: gains and tal exponents must not be negative");
     if(!(max_side > min_side)) error("[detect]: max_side must exceed min_side");
-    if(!(params.h && params.w) || params.c != 4 + classes || params.inputs != params.h*params.w*params.c) error("[detect]: input must have 4 + classes channels");
+    if(mask < 0 || mask > MASK_MAX) error("[detect]: mask must be 0 to 64");
+    if(mask == 0 && (proto_key || gain_key)) error("[detect]: proto and mask_gain need mask > 0");
+    if(mask > 0 && !proto_key) error("[detect]: mask needs proto=<layer>");
+    if(mask > 0 && !(mask_gain > 0)) error("[detect]: mask_gain must be positive");
+    if(mask > 0){
+        char buff[256];
+        if(proto < 0) proto = params.index + proto;   // as [route]: a negative index counts back from this layer
+        if(proto < 0 || proto >= params.index || params.net->layers[proto].type != PROTO){
+            snprintf(buff, sizeof(buff), "[detect]: proto layer %ld is not an earlier [proto] layer", proto < 0 ? proto_raw : (long)proto);   // as written when it counts back past the first layer
+            error(buff);
+        }
+        if(params.net->layers[proto].out_c != mask){
+            snprintf(buff, sizeof(buff), "[detect]: proto layer has %d channels, mask is %d", params.net->layers[proto].out_c, mask);
+            error(buff);
+        }
+    }
+    if(!(params.h && params.w) || params.c != 4 + classes + mask || params.inputs != params.h*params.w*params.c){
+        if(mask > 0) error("[detect]: input must have 4 + classes + mask channels");
+        error("[detect]: input must have 4 + classes channels");
+    }
     for(i = 0; i < params.index; ++i){
         layer *o = params.net->layers + i;
         if(o->type == DETECT && o->classes != classes) error("[detect]: layers disagree on classes");
+        if(o->type == DETECT && (o->mask_n != mask || (mask > 0 && o->proto_layer != proto))) error("[detect]: layers disagree on mask");
     }
-    layer l = make_detect_layer(params.batch, params.w, params.h, classes, max);
+    layer l = make_detect_layer_ext(params.batch, params.w, params.h, classes, max, mask);
+    l.proto_layer = mask > 0 ? proto : 0;
+    l.mask_gain = mask_gain;
     l.jitter = option_find_float(options, "jitter", .2);
     l.random = option_find_int_quiet(options, "random", 0);
     l.topk = topk;
@@ -433,6 +470,16 @@ layer parse_detect(list *options, size_params params)
     l.min_side = min_side;
     l.max_side = max_side;
     return l;
+}
+
+// [proto]: see proto_layer.h. The input is the NM prototype planes of the net input / 4 (the size is checked by
+// check_mask_net, once the net is known).
+layer parse_proto(list *options, size_params params)
+{
+    (void)options;
+    if(params.c < 1 || params.c > MASK_MAX) error("[proto]: channels must be 1 to 64");
+    if(!(params.h && params.w) || params.inputs != params.h*params.w*params.c) error("[proto]: the input must be a picture");
+    return make_proto_layer(params.batch, params.w, params.h, params.c);
 }
 
 layer parse_iseg(list *options, size_params params)
@@ -921,7 +968,7 @@ static int section_reads_truth(LAYER_TYPE lt, list *options)
 {
     node *o;
     switch(lt){
-        case YOLO: case REGION: case DETECTION: case DETECT: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST:
             return 1;
         case SOFTMAX:
             for(o = options->front; o; o = o->next){
@@ -972,12 +1019,53 @@ static void check_truth_blocks(list *sections)
 static int layer_reads_truth(const layer *l)
 {
     switch(l->type){
-        case YOLO: case REGION: case DETECTION: case DETECT: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST:
             return 1;
         case SOFTMAX:
             return !l->noloss;
         default:
             return 0;
+    }
+}
+
+// The rules of a net with masks that only the whole net can check: the net input is a multiple of 4 on both
+// axes, every [proto] layer is exactly 1/4 of it, [proto] reads its own truth block (the plane of the
+// ground-truth masks), not that of a [detect] head, and the heads with masks share one block (their rows
+// are the index space of the plane). Called by parse_network_cfg and resize_network, before layout_truth.
+void check_mask_net(network *net)
+{
+    int i, masks = 0, block = -1;
+    char buff[256];
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        if(l->type == PROTO || (l->type == DETECT && l->mask_n > 0)) masks = 1;
+    }
+    if(!masks) return;
+    if(net->w <= 0 || net->h <= 0 || net->w % MASK_STRIDE || net->h % MASK_STRIDE) error("masks need a net width and height that are multiples of 4");
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        if(l->type == PROTO && (l->w*MASK_STRIDE != net->w || l->h*MASK_STRIDE != net->h)){
+            snprintf(buff, sizeof(buff), "[proto]: size %dx%d is not 1/4 of the net input %dx%d", l->w, l->h, net->w, net->h);
+            error(buff);
+        }
+    }
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        int j;
+        if(l->type != PROTO) continue;
+        for(j = 0; j < net->n; ++j){
+            layer *o = net->layers + j;
+            if(o->type == DETECT && o->truth_block == l->truth_block){
+                snprintf(buff, sizeof(buff), "[proto]: truth_block %d is also the block of a [detect] head", l->truth_block);
+                error(buff);
+            }
+        }
+    }
+    for(i = 0; i < net->n; ++i){
+        layer *l = net->layers + i;
+        if(l->type != DETECT || l->mask_n <= 0) continue;
+        if(block >= 0 && l->truth_block != block) error("[detect]: heads with masks must share one truth_block");
+        block = l->truth_block;
     }
 }
 
@@ -1138,6 +1226,8 @@ network *parse_network_cfg(char *filename)
             l = parse_yolo(options, params);
         }else if(lt == DETECT){
             l = parse_detect(options, params);
+        }else if(lt == PROTO){
+            l = parse_proto(options, params);
         }else if(lt == ISEG){
             l = parse_iseg(options, params);
         }else if(lt == DETECTION){
@@ -1201,6 +1291,7 @@ network *parse_network_cfg(char *filename)
     free_list(sections);
     layer out = get_network_output_layer(net);
     net->outputs = out.outputs;
+    check_mask_net(net);
     layout_truth(net);
     net->output = out.output;
     net->input = calloc(net->inputs*net->batch, sizeof(float));

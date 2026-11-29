@@ -10,6 +10,9 @@
 // every cell (see detect_layer.c for the contract). Every field the detector
 // programs read (max_boxes, jitter, random, classes, truths) is set here.
 layer make_detect_layer(int batch, int w, int h, int classes, int max_boxes);
+// nm > 0: the head also has nm raw mask coefficient planes after the classes (proto_layer.h); the parser sets
+// proto_layer and mask_gain. make_detect_layer is nm 0.
+layer make_detect_layer_ext(int batch, int w, int h, int classes, int max_boxes, int nm);
 void forward_detect_layer(const layer l, network net);
 void backward_detect_layer(const layer l, network net);
 void resize_detect_layer(layer *l, int w, int h);

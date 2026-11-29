@@ -20,6 +20,7 @@
 #include "region_layer.h"
 #include "yolo_layer.h"
 #include "detect_layer.h"
+#include "proto_layer.h"
 #include "normalization_layer.h"
 #include "batchnorm_layer.h"
 #include "layernorm_layer.h"
@@ -166,6 +167,8 @@ char *get_layer_string(LAYER_TYPE a)
             return "yolo";
         case DETECT:
             return "detect";
+        case PROTO:
+            return "proto";
         case DROPOUT:
             return "dropout";
         case CROP:
@@ -454,6 +457,8 @@ int resize_network(network *net, int w, int h)
             resize_yolo_layer(&l, w, h);
         }else if(l.type == DETECT){
             resize_detect_layer(&l, w, h);
+        }else if(l.type == PROTO){
+            resize_proto_layer(&l, w, h);
         }else if(l.type == ROUTE){
             resize_route_layer(&l, net);
         }else if(l.type == SHORTCUT){
@@ -484,6 +489,7 @@ int resize_network(network *net, int w, int h)
     layer out = get_network_output_layer(net);
     net->inputs = net->layers[0].inputs;
     net->outputs = out.outputs;
+    check_mask_net(net);
     layout_truth(net);
     net->output = out.output;
     free(net->input);

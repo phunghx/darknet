@@ -1,5 +1,6 @@
 #include "darknet.h"
 #include "map.h"
+#include "proto_layer.h"
 
 static int coco_ids[] = {1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,27,28,31,32,33,34,35,36,37,38,39,40,41,42,43,44,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,67,70,72,73,74,75,76,77,78,79,80,81,82,84,85,86,87,88,89,90};
 
@@ -181,6 +182,72 @@ static void print_cocos(FILE *fp, char *image_path, detection *dets, int num_box
     }
 }
 
+// The COCO lines of `map` with iou_type = segm: print_cocos with a "segmentation" {"size": [h, w], "counts": RLE}
+// after the box. At most maxdets lines per (image, class), the largest scores (a tie: the lower detection): a
+// threshold of .005 leaves thousands of detections whose masks the evaluator never reads (its last maxDets is
+// 100). The masks are made one detection at a time (detect_masks), only for a detection that has a line.
+static void print_cocos_masks(FILE *fp, network *net, char *image_path, detection *dets, int num_boxes, int classes, int w, int h, int maxdets)
+{
+    int i, j, image_id = coco_image_id_from_path(image_path);
+    unsigned char *keep = calloc((size_t)(num_boxes > 0 ? num_boxes : 1)*classes, 1);
+    unsigned char *want = calloc(num_boxes > 0 ? num_boxes : 1, 1);
+    char **counts = calloc(num_boxes > 0 ? num_boxes : 1, sizeof(char *));
+    int *idx = malloc((size_t)(num_boxes > 0 ? num_boxes : 1)*sizeof(int));
+    int *who = malloc((size_t)(num_boxes > 0 ? num_boxes : 1)*sizeof(int));
+    double *score = malloc((size_t)(num_boxes > 0 ? num_boxes : 1)*sizeof(double));
+    for(j = 0; j < classes; ++j){
+        int n = 0, k;
+        for(i = 0; i < num_boxes; ++i){
+            if(!dets[i].prob[j]) continue;
+            who[n] = i;
+            score[n] = dets[i].prob[j];
+            ++n;
+        }
+        map_sort_desc(score, n, idx);
+        for(k = 0; k < n && k < maxdets; ++k){
+            keep[(size_t)who[idx[k]]*classes + j] = 1;
+            want[who[idx[k]]] = 1;
+        }
+    }
+    if(detect_masks(net, dets, num_boxes, w, h, want, counts) < 0) error("valid: the network has no mask head");
+    for(i = 0; i < num_boxes; ++i){
+        float xmin = dets[i].bbox.x - dets[i].bbox.w/2.;
+        float xmax = dets[i].bbox.x + dets[i].bbox.w/2.;
+        float ymin = dets[i].bbox.y - dets[i].bbox.h/2.;
+        float ymax = dets[i].bbox.y + dets[i].bbox.h/2.;
+
+        if (xmin < 0) xmin = 0;
+        if (ymin < 0) ymin = 0;
+        if (xmax > w) xmax = w;
+        if (ymax > h) ymax = h;
+
+        float bx = xmin;
+        float by = ymin;
+        float bw = xmax - xmin;
+        float bh = ymax - ymin;
+
+        if(counts[i]){
+            char *esc = mask_counts_escape(counts[i]);
+            for(j = 0; j < classes; ++j){
+                if (keep[(size_t)i*classes + j]) fprintf(fp, "{\"image_id\":%d, \"category_id\":%d, \"bbox\":[%f, %f, %f, %f], \"segmentation\":{\"size\":[%d, %d], \"counts\":\"%s\"}, \"score\":%f},\n", image_id, coco_ids[j], bx, by, bw, bh, h, w, esc, dets[i].prob[j]);
+            }
+            free(esc);
+        } else {
+            for(j = 0; j < classes; ++j){
+                // no mask (the image has more than 2^31-1 pixels, or memory ran out): say so, the AP would shrink silently
+                if (keep[(size_t)i*classes + j]) fprintf(stderr, "valid: image %d: a detection of category %d has no mask and is left out\n", image_id, coco_ids[j]);
+            }
+        }
+        free(counts[i]);
+    }
+    free(keep);
+    free(want);
+    free(counts);
+    free(idx);
+    free(who);
+    free(score);
+}
+
 void print_detector_detections(FILE **fps, char *id, detection *dets, int total, int classes, int w, int h)
 {
     int i, j;
@@ -355,8 +422,10 @@ void validate_detector_flip(char *datacfg, char *cfgfile, char *weightfile, char
 
 
 // The inference loop of `valid` and `map`. coco_only: ignore the eval key and write the COCO JSON (the
-// network must have 80 classes). Returns the path of the JSON (malloc'ed) when one was written, else 0.
-static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile, char *outfile, int coco_only)
+// network must have 80 classes). masks: 0, or the most lines per (image, class) of a JSON that carries a mask
+// with every detection (the network must have mask heads). Returns the path of the JSON (malloc'ed) when one
+// was written, else 0.
+static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile, char *outfile, int coco_only, int masks)
 {
     int j;
     list *options = read_data_cfg(datacfg);
@@ -380,6 +449,10 @@ static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile,
     int classes = l.classes;
     if(coco_only && classes != 80){
         fprintf(stderr, "map: the network has %d classes, the COCO category table has 80\n", classes);
+        return 0;
+    }
+    if(masks && l.mask_n <= 0){
+        fprintf(stderr, "map: iou_type segm needs a network with mask heads\n");
         return 0;
     }
 
@@ -465,7 +538,9 @@ static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile,
             int nboxes = 0;
             detection *dets = get_network_boxes(net, w, h, thresh, .5, map, 0, &nboxes);
             if (nms) do_nms_sort(dets, nboxes, classes, nms);
-            if (coco){
+            if (coco && masks){
+                print_cocos_masks(fp, net, path, dets, nboxes, classes, w, h, masks);
+            } else if (coco){
                 print_cocos(fp, path, dets, nboxes, classes, w, h);
             } else if (imagenet){
                 print_imagenet_detections(fp, i+t-nthreads+1, dets, nboxes, classes, w, h);
@@ -497,12 +572,15 @@ static char *detector_valid_loop(char *datacfg, char *cfgfile, char *weightfile,
 
 void validate_detector(char *datacfg, char *cfgfile, char *weightfile, char *outfile)
 {
-    free(detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 0));
+    free(detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 0, 0));
 }
 
 // darknet detector map <data> <cfg> <weights> [-out name]: the loop of `valid` with eval=coco, then the AP
 // against the ground truth named by the gt key of the data file (the TSV of tools/coco2tsv.py).
-// Order: data file, gt key, TSV read and checked, network, inference, evaluation: the cheap refusals first.
+// iou_type = bbox (the default) or segm: segm writes a mask with every detection (mask_maxdets, default 100,
+// lines per image and class) and evaluates masks; it needs a version 2 ground truth and a network with mask heads.
+// Order: data file, gt key, iou_type, mask_maxdets (segm), TSV read and checked, TSV version (segm), network (segm: with
+// mask heads), inference, evaluation: the cheap refusals first.
 static void map_detector(char *datacfg, char *cfgfile, char *weightfile, char *outfile)
 {
     char err[512];
@@ -521,20 +599,35 @@ static void map_detector(char *datacfg, char *cfgfile, char *weightfile, char *o
         exit(1);
     }
     char *iou_type = option_find_str(options, "iou_type", "bbox");
-    if(0 != strcmp(iou_type, "bbox")){
-        fprintf(stderr, "map: iou_type %s needs mask output, which this build cannot write (use mapjson on a result file)\n", iou_type);
+    int segm = 0, maxdets = 0;
+    if(0 == strcmp(iou_type, "segm")){
+        segm = 1;
+    } else if(0 != strcmp(iou_type, "bbox")){
+        fprintf(stderr, "map: iou_type %s must be bbox or segm\n", iou_type);
         exit(1);
+    }
+    if(segm){
+        maxdets = option_find_int_quiet(options, "mask_maxdets", 100);
+        if(maxdets < 1){
+            fprintf(stderr, "map: mask_maxdets must be at least 1\n");
+            exit(1);
+        }
     }
     if(map_gt_read(gtpath, &gt, err, sizeof err)){
         fprintf(stderr, "%s\n", err);
         exit(1);
     }
-    json = detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 1);
+    if(segm && map_gt_version(gt) < 2){
+        fprintf(stderr, "map: iou_type segm needs a version 2 ground truth (tools/coco2tsv.py --segm)\n");
+        map_gt_free(gt);
+        exit(1);
+    }
+    json = detector_valid_loop(datacfg, cfgfile, weightfile, outfile, 1, maxdets);
     if(!json){
         map_gt_free(gt);
         exit(1);
     }
-    if(map_run(gt, json, 0, stdout, err, sizeof err)){
+    if(segm ? map_run_ex(gt, json, MAP_SEGM, 0, stdout, err, sizeof err) : map_run(gt, json, 0, stdout, err, sizeof err)){
         fprintf(stderr, "%s\n", err);
         exit(1);
     }

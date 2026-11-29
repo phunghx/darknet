@@ -1,0 +1,277 @@
+stats	0.9467821782178217	0.9467821782178217	0.9467821782178217	0.966996699669967	0.9189918991899191	1.0	1.0	1.0	1.0	1.0	1.0	1.0
+precmean	0	0	0	1.0
+precmean	0	0	1	0.9467821782178217
+precmean	0	0	2	0.9467821782178217
+precmean	0	1	0	1.0
+precmean	0	1	1	0.9339933993399341
+precmean	0	1	2	0.9339933993399341
+precmean	0	2	0	1.0
+precmean	0	2	1	0.9189918991899191
+precmean	0	2	2	0.9189918991899191
+precmean	0	3	0	1.0
+precmean	0	3	1	1.0
+precmean	0	3	2	1.0
+precmean	1	0	0	1.0
+precmean	1	0	1	0.9467821782178217
+precmean	1	0	2	0.9467821782178217
+precmean	1	1	0	1.0
+precmean	1	1	1	1.0
+precmean	1	1	2	1.0
+precmean	1	2	0	1.0
+precmean	1	2	1	0.9189918991899191
+precmean	1	2	2	0.9189918991899191
+precmean	1	3	0	1.0
+precmean	1	3	1	1.0
+precmean	1	3	2	1.0
+recall	0	0	0	0	1.0
+recall	0	0	0	1	1.0
+recall	0	0	0	2	1.0
+recall	0	0	1	0	1.0
+recall	0	0	1	1	1.0
+recall	0	0	1	2	1.0
+recall	0	0	2	0	1.0
+recall	0	0	2	1	1.0
+recall	0	0	2	2	1.0
+recall	0	0	3	0	1.0
+recall	0	0	3	1	1.0
+recall	0	0	3	2	1.0
+recall	0	1	0	0	1.0
+recall	0	1	0	1	1.0
+recall	0	1	0	2	1.0
+recall	0	1	1	0	1.0
+recall	0	1	1	1	1.0
+recall	0	1	1	2	1.0
+recall	0	1	2	0	1.0
+recall	0	1	2	1	1.0
+recall	0	1	2	2	1.0
+recall	0	1	3	0	1.0
+recall	0	1	3	1	1.0
+recall	0	1	3	2	1.0
+recall	1	0	0	0	1.0
+recall	1	0	0	1	1.0
+recall	1	0	0	2	1.0
+recall	1	0	1	0	1.0
+recall	1	0	1	1	1.0
+recall	1	0	1	2	1.0
+recall	1	0	2	0	1.0
+recall	1	0	2	1	1.0
+recall	1	0	2	2	1.0
+recall	1	0	3	0	1.0
+recall	1	0	3	1	1.0
+recall	1	0	3	2	1.0
+recall	1	1	0	0	1.0
+recall	1	1	0	1	1.0
+recall	1	1	0	2	1.0
+recall	1	1	1	0	1.0
+recall	1	1	1	1	1.0
+recall	1	1	1	2	1.0
+recall	1	1	2	0	1.0
+recall	1	1	2	1	1.0
+recall	1	1	2	2	1.0
+recall	1	1	3	0	1.0
+recall	1	1	3	1	1.0
+recall	1	1	3	2	1.0
+recall	2	0	0	0	1.0
+recall	2	0	0	1	1.0
+recall	2	0	0	2	1.0
+recall	2	0	1	0	1.0
+recall	2	0	1	1	1.0
+recall	2	0	1	2	1.0
+recall	2	0	2	0	1.0
+recall	2	0	2	1	1.0
+recall	2	0	2	2	1.0
+recall	2	0	3	0	1.0
+recall	2	0	3	1	1.0
+recall	2	0	3	2	1.0
+recall	2	1	0	0	1.0
+recall	2	1	0	1	1.0
+recall	2	1	0	2	1.0
+recall	2	1	1	0	1.0
+recall	2	1	1	1	1.0
+recall	2	1	1	2	1.0
+recall	2	1	2	0	1.0
+recall	2	1	2	1	1.0
+recall	2	1	2	2	1.0
+recall	2	1	3	0	1.0
+recall	2	1	3	1	1.0
+recall	2	1	3	2	1.0
+recall	3	0	0	0	1.0
+recall	3	0	0	1	1.0
+recall	3	0	0	2	1.0
+recall	3	0	1	0	1.0
+recall	3	0	1	1	1.0
+recall	3	0	1	2	1.0
+recall	3	0	2	0	1.0
+recall	3	0	2	1	1.0
+recall	3	0	2	2	1.0
+recall	3	0	3	0	1.0
+recall	3	0	3	1	1.0
+recall	3	0	3	2	1.0
+recall	3	1	0	0	1.0
+recall	3	1	0	1	1.0
+recall	3	1	0	2	1.0
+recall	3	1	1	0	1.0
+recall	3	1	1	1	1.0
+recall	3	1	1	2	1.0
+recall	3	1	2	0	1.0
+recall	3	1	2	1	1.0
+recall	3	1	2	2	1.0
+recall	3	1	3	0	1.0
+recall	3	1	3	1	1.0
+recall	3	1	3	2	1.0
+recall	4	0	0	0	1.0
+recall	4	0	0	1	1.0
+recall	4	0	0	2	1.0
+recall	4	0	1	0	1.0
+recall	4	0	1	1	1.0
+recall	4	0	1	2	1.0
+recall	4	0	2	0	1.0
+recall	4	0	2	1	1.0
+recall	4	0	2	2	1.0
+recall	4	0	3	0	1.0
+recall	4	0	3	1	1.0
+recall	4	0	3	2	1.0
+recall	4	1	0	0	1.0
+recall	4	1	0	1	1.0
+recall	4	1	0	2	1.0
+recall	4	1	1	0	1.0
+recall	4	1	1	1	1.0
+recall	4	1	1	2	1.0
+recall	4	1	2	0	1.0
+recall	4	1	2	1	1.0
+recall	4	1	2	2	1.0
+recall	4	1	3	0	1.0
+recall	4	1	3	1	1.0
+recall	4	1	3	2	1.0
+recall	5	0	0	0	1.0
+recall	5	0	0	1	1.0
+recall	5	0	0	2	1.0
+recall	5	0	1	0	1.0
+recall	5	0	1	1	1.0
+recall	5	0	1	2	1.0
+recall	5	0	2	0	1.0
+recall	5	0	2	1	1.0
+recall	5	0	2	2	1.0
+recall	5	0	3	0	1.0
+recall	5	0	3	1	1.0
+recall	5	0	3	2	1.0
+recall	5	1	0	0	1.0
+recall	5	1	0	1	1.0
+recall	5	1	0	2	1.0
+recall	5	1	1	0	1.0
+recall	5	1	1	1	1.0
+recall	5	1	1	2	1.0
+recall	5	1	2	0	1.0
+recall	5	1	2	1	1.0
+recall	5	1	2	2	1.0
+recall	5	1	3	0	1.0
+recall	5	1	3	1	1.0
+recall	5	1	3	2	1.0
+recall	6	0	0	0	1.0
+recall	6	0	0	1	1.0
+recall	6	0	0	2	1.0
+recall	6	0	1	0	1.0
+recall	6	0	1	1	1.0
+recall	6	0	1	2	1.0
+recall	6	0	2	0	1.0
+recall	6	0	2	1	1.0
+recall	6	0	2	2	1.0
+recall	6	0	3	0	1.0
+recall	6	0	3	1	1.0
+recall	6	0	3	2	1.0
+recall	6	1	0	0	1.0
+recall	6	1	0	1	1.0
+recall	6	1	0	2	1.0
+recall	6	1	1	0	1.0
+recall	6	1	1	1	1.0
+recall	6	1	1	2	1.0
+recall	6	1	2	0	1.0
+recall	6	1	2	1	1.0
+recall	6	1	2	2	1.0
+recall	6	1	3	0	1.0
+recall	6	1	3	1	1.0
+recall	6	1	3	2	1.0
+recall	7	0	0	0	1.0
+recall	7	0	0	1	1.0
+recall	7	0	0	2	1.0
+recall	7	0	1	0	1.0
+recall	7	0	1	1	1.0
+recall	7	0	1	2	1.0
+recall	7	0	2	0	1.0
+recall	7	0	2	1	1.0
+recall	7	0	2	2	1.0
+recall	7	0	3	0	1.0
+recall	7	0	3	1	1.0
+recall	7	0	3	2	1.0
+recall	7	1	0	0	1.0
+recall	7	1	0	1	1.0
+recall	7	1	0	2	1.0
+recall	7	1	1	0	1.0
+recall	7	1	1	1	1.0
+recall	7	1	1	2	1.0
+recall	7	1	2	0	1.0
+recall	7	1	2	1	1.0
+recall	7	1	2	2	1.0
+recall	7	1	3	0	1.0
+recall	7	1	3	1	1.0
+recall	7	1	3	2	1.0
+recall	8	0	0	0	1.0
+recall	8	0	0	1	1.0
+recall	8	0	0	2	1.0
+recall	8	0	1	0	1.0
+recall	8	0	1	1	1.0
+recall	8	0	1	2	1.0
+recall	8	0	2	0	1.0
+recall	8	0	2	1	1.0
+recall	8	0	2	2	1.0
+recall	8	0	3	0	1.0
+recall	8	0	3	1	1.0
+recall	8	0	3	2	1.0
+recall	8	1	0	0	1.0
+recall	8	1	0	1	1.0
+recall	8	1	0	2	1.0
+recall	8	1	1	0	1.0
+recall	8	1	1	1	1.0
+recall	8	1	1	2	1.0
+recall	8	1	2	0	1.0
+recall	8	1	2	1	1.0
+recall	8	1	2	2	1.0
+recall	8	1	3	0	1.0
+recall	8	1	3	1	1.0
+recall	8	1	3	2	1.0
+recall	9	0	0	0	1.0
+recall	9	0	0	1	1.0
+recall	9	0	0	2	1.0
+recall	9	0	1	0	1.0
+recall	9	0	1	1	1.0
+recall	9	0	1	2	1.0
+recall	9	0	2	0	1.0
+recall	9	0	2	1	1.0
+recall	9	0	2	2	1.0
+recall	9	0	3	0	1.0
+recall	9	0	3	1	1.0
+recall	9	0	3	2	1.0
+recall	9	1	0	0	1.0
+recall	9	1	0	1	1.0
+recall	9	1	0	2	1.0
+recall	9	1	1	0	1.0
+recall	9	1	1	1	1.0
+recall	9	1	1	2	1.0
+recall	9	1	2	0	1.0
+recall	9	1	2	1	1.0
+recall	9	1	2	2	1.0
+recall	9	1	3	0	1.0
+recall	9	1	3	1	1.0
+recall	9	1	3	2	1.0
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.947
+summary	 Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = 0.947
+summary	 Average Precision  (AP) @[ IoU=0.75      | area=   all | maxDets=100 ] = 0.947
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area= small | maxDets=100 ] = 0.967
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = 0.919
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=  1 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets= 10 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area= small | maxDets=100 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = 1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = 1.000

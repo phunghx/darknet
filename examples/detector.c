@@ -520,6 +520,11 @@ static void map_detector(char *datacfg, char *cfgfile, char *weightfile, char *o
         fprintf(stderr, "map: %s has no gt key (the ground-truth TSV that tools/coco2tsv.py writes)\n", datacfg);
         exit(1);
     }
+    char *iou_type = option_find_str(options, "iou_type", "bbox");
+    if(0 != strcmp(iou_type, "bbox")){
+        fprintf(stderr, "map: iou_type %s needs mask output, which this build cannot write (use mapjson on a result file)\n", iou_type);
+        exit(1);
+    }
     if(map_gt_read(gtpath, &gt, err, sizeof err)){
         fprintf(stderr, "%s\n", err);
         exit(1);
@@ -537,8 +542,10 @@ static void map_detector(char *datacfg, char *cfgfile, char *weightfile, char *o
     free(json);
 }
 
-// darknet detector mapjson <gt.tsv> <results.json> [raw]: evaluation only, no network and no GPU.
-// Exit 0; 1 on a refusal (message on stderr, nothing on stdout); 2 with a usage message on stderr.
+// darknet detector mapjson <gt.tsv> <results.json> [bbox|segm] [raw]: evaluation only, no network and no GPU.
+// After the two paths each word is bbox, segm or raw, once at most and in any order (no word: bbox; bbox with segm
+// is a contradiction). A word given twice, any other word and any further word are a usage error (M2b ignored them). Exit 0; 1 on a
+// refusal (message on stderr, nothing on stdout); 2 with a usage message on stderr.
 // (An argument deleted by main's -i / -nogpu parsing leaves a NULL in argv.)
 static void mapjson_command(int argc, char **argv)
 {
@@ -546,16 +553,23 @@ static void mapjson_command(int argc, char **argv)
     map_gt *gt = 0;
     char *gtpath = argc > 3 ? argv[3] : 0;
     char *json = argc > 4 ? argv[4] : 0;
-    char *flag = argc > 5 ? argv[5] : 0;
-    if(!gtpath || !json || (flag && 0 != strcmp(flag, "raw"))){
-        fprintf(stderr, "usage: %s detector mapjson <gt.tsv> <results.json> [raw]\n", argv[0]);
+    int i, bad = 0, seen_bbox = 0, seen_segm = 0, raw = 0;
+    for(i = 5; i < argc; ++i){
+        if(!argv[i]) continue;
+        if(0 == strcmp(argv[i], "raw") && !raw) raw = 1;
+        else if(0 == strcmp(argv[i], "bbox") && !seen_bbox) seen_bbox = 1;
+        else if(0 == strcmp(argv[i], "segm") && !seen_segm) seen_segm = 1;
+        else bad = 1;
+    }
+    if(!gtpath || !json || bad || (seen_bbox && seen_segm)){
+        fprintf(stderr, "usage: %s detector mapjson <gt.tsv> <results.json> [bbox|segm] [raw]\n", argv[0]);
         exit(2);
     }
     if(map_gt_read(gtpath, &gt, err, sizeof err)){
         fprintf(stderr, "%s\n", err);
         exit(1);
     }
-    if(map_run(gt, json, flag != 0, stdout, err, sizeof err)){
+    if(map_run_ex(gt, json, seen_segm ? MAP_SEGM : MAP_BBOX, raw, stdout, err, sizeof err)){
         fprintf(stderr, "%s\n", err);
         map_gt_free(gt);
         exit(1);

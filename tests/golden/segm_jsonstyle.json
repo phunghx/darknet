@@ -1,0 +1,164 @@
+[ {"image_id": 70, "category_id": 1, "segmentation": {"size": [81, 78], "counts": "Zg2j0g100000000000000000000000000000000000000000000000000000XW1", "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "score": 0.4688245375072119}, {
+  "image_id": 11,
+  "category_id": 3,
+  "segmentation": {
+    "counts": "`>8_100000000000000000000000000000000000WZ1",
+    "size": [
+      55,
+      52
+    ]
+  },
+  "extra": [
+    true,
+    false,
+    null,
+    "\u00e9\n\"q\""
+  ],
+  "score": 0.8777993249119436
+},
+{"image_id":40,"category_id":2,"segmentation":{"size":[49,77],"counts":"e1f0k0000000000000000_V3"},"bbox":[1.0,4.0,9.0,22.0],"score":0.28915550690593217},
+	{"image_id": 70.0, "category_id": 3, "segmentation": {"size": [81, 78], "counts": "^]24[24M2N2N101N100O2O0001O1N101O1O1N101N2N1N3M[P2"}, "bbox": [], "score": 0.35550908093807526} ,	{"score": 0.8700479668091525, "segmentation": {"counts": "e[1n0c12O0000000000000000000000000000000001NPY3", "size": [82, 78], "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "category_id": 3, "image_id": 90}, {"category_id": 3, "image_id": 30, "score": 0.8841522529433139, "segmentation": {"counts": "RV26U100000000000000000000000000000k3", "size": [43, 71]}},
+{"image_id": 12, "category_id": 3, "segmentation": {"size": [71, 47], "counts": "QQ2<j12O000000000000000000000000000001N[O"}, "extra": [true, false, null, "\u00e9\n\"q\""], "score": 0.46585650733676026},
+	{
+  "image_id": 40,
+  "category_id": 2,
+  "segmentation": {
+    "counts": "Y8=T10000000000000000000000000000000000000000000000000000000000000dl1",
+    "size": [
+      49,
+      77
+    ]
+  },
+  "bbox": [
+    5.0,
+    20.0,
+    32.0,
+    13.0
+  ],
+  "score": 0.31539711974728957
+} ,	{"image_id":7,"category_id":1,"segmentation":{"size":[58,90],"counts":"\\Q2V1d000000000000000000000000000000hT2","note":{"a":[1,2,{"b":null}],"c":"x"}},"score":0.2244926205938227}, {"image_id": 60, "category_id": 2, "segmentation": {"size": [53, 58], "counts": "oj03b11O1N100O10000O2O0O10000001O000O2O00001O00001N1O2NQj0"}, "score": 0.058803891471618054},
+{"score": 0.852043843797013, "segmentation": {"counts": "Z[1b0i0000000000000000PX1", "size": [43, 71]}, "category_id": 1, "image_id": 30.0},
+	{"category_id": 3, "extra": [true, false, null, "\u00e9\n\"q\""], "image_id": 70, "score": 0.6794515115274025, "segmentation": {"counts": "f_22^22M4M2N3L4M2M4M2M4M20N2N2N1O2N2N3K6K5JXS2", "size": [81, 78]}} ,	{"image_id": 13, "category_id": 3, "segmentation": {"size": [50, 90], "counts": "i3i0i000000000000000000Wi3", "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "bbox": [2.0, 21.0, 10.0, 25.0], "score": 0.366394720529537}, {
+  "image_id": 80,
+  "category_id": 3,
+  "segmentation": {
+    "counts": "]a11h22N2N1O2N2O1N101O1N101O1OO2O1N1O2N2O0O2N2N101NbW2",
+    "size": [
+      90,
+      67
+    ]
+  },
+  "score": 0.9033755221240839
+},
+{"image_id":40,"category_id":1,"segmentation":{"size":[49,77],"counts":"l_13\\15L2N2M3N1O20O1O1N2O1N3M2Lf`1"},"score":0.8723915828731332},
+	{"image_id": 30, "category_id": 2, "segmentation": {"size": [43, 71], "counts": "b;=n0000000000000000000000gS2"}, "score": 0.18283203656726416} ,	{"score": 0.4984496578131305, "extra": [true, false, null, "\u00e9\n\"q\""], "segmentation": {"counts": "am0X1c00000000000000000000000000000VO0I070I070I070I070I070I070I070I070Ij1", "size": [59, 41], "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "category_id": 3, "image_id": 100}, {"bbox": [27.0, 51.0, 41.0, 11.0], "category_id": 1, "image_id": 90.0, "score": 0.49018942288576617, "segmentation": {"counts": "jV29X22O0000000000000000000000000000000000000000000000000000000000000000000000000001NQh0", "size": [82, 78]}},
+{"image_id": 50, "category_id": 1, "segmentation": {"size": [46, 78], "counts": "`o11\\12O00001O00000O11O000O101O0O10di0"}, "score": 0.22365642450140316},
+	{
+  "image_id": 80,
+  "category_id": 3,
+  "segmentation": {
+    "counts": "k`1d0V2001O001O1O1O0<EO1N101O1OO2O1N1O2N2O0O2N2N101NbW2",
+    "size": [
+      90,
+      67
+    ]
+  },
+  "score": 0.07002230320293347
+} ,	{"image_id":11,"category_id":2,"segmentation":{"size":[55,52],"counts":"T[1h0o0000000000000000000000000000000000000000U:","note":{"a":[1,2,{"b":null}],"c":"x"}},"score":0.5354399800249687}, {"image_id": 11, "category_id": 2, "segmentation": {"size": [55, 52], "counts": "\u005cj06a1000000000000000000000000000000000000000000000he0"}, "extra": [true, false, null, "é\n\"q\""], "score": 0.19569597004632613},
+{"score": 0.968481589638414, "bbox": [10.0, 26.0, 21.0, 6.0], "segmentation": {"counts": "^a01d1000O2O001N10001O0000O100000000O10001N10l[1", "size": [53, 58]}, "category_id": 3, "image_id": 60},
+	{"category_id": 1, "image_id": 60, "score": 0.5969605463047299, "segmentation": {"counts": "Vg0j0k00000000000000000000000000000000000000000000iR1", "size": [53, 58]}} ,	{"image_id": 20.0, "category_id": 1, "segmentation": {"size": [42, 47], "counts": "dd01X12N10001N101O00001O0O10JRO1m0OSO1n0NRO2n0NRO1P1NPO2P1NPO2P1NPO2T10000O1000OOY8", "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "score": 0.1089028224658253}, {
+  "image_id": 13,
+  "category_id": 1,
+  "segmentation": {
+    "counts": "ba29U18K2N2O1NJ9N2N2N2N2LkY1",
+    "size": [
+      50,
+      90
+    ]
+  },
+  "score": 0.6905955804934758
+},
+{"image_id":10,"category_id":2,"segmentation":{"size":[67,70],"counts":"Xg1T1o00000000000000000000000000000000000000000YO^OMb03^OMb03^OMb03^OMb03^OMb03^OMb03^OMb0j00000]j0"},"extra":[true,false,null,"\u00e9\n\"q\""],"score":0.5287744872175576},
+	{"image_id": 70, "category_id": 3, "segmentation": {"size": [81, 78], "counts": "gQ3P1a1000000000000000000000000000000000Uf1"}, "bbox": [38.0, 49.0, 18.0, 32.0], "score": 0.7295028822802251} ,	{"score": 0.5944503536990535, "segmentation": {"counts": "W22W13N3L3N3L4L3N3M20N2N2M3N2M6IWY2", "size": [43, 71], "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "category_id": 3, "image_id": 30}, {"category_id": 1, "image_id": 80, "score": 0.4986486077803827, "segmentation": {"counts": "_o25e2000000000000000000000000000000000000000000000_i0", "size": [90, 67]}},
+{"image_id": 50, "category_id": 3, "segmentation": {"size": [46, 78], "counts": "^W2<R10000000000000000000lh0"}, "score": 0.4456011547277615},
+	{
+  "image_id": 10.0,
+  "category_id": 1,
+  "segmentation": {
+    "counts": "[R21Q22O0O101N100O2O000O2O000O2O00000001O0O2O000O2O0O2O001N10001N[?",
+    "size": [
+      67,
+      70
+    ]
+  },
+  "extra": [
+    true,
+    false,
+    null,
+    "\u00e9\n\"q\""
+  ],
+  "score": 0.23115191727349077
+} ,	{"image_id":12,"category_id":1,"segmentation":{"size":[71,47],"counts":"o53S23M3M3M3M2N2N1O1O1O1O2N1O1O1O1001N2N3M2N2N3M2N2M4M2N2NXT1","note":{"a":[1,2,{"b":null}],"c":"x"}},"bbox":[2.0,34.0,28.0,29.0],"score":0.3717773409295666}, {"image_id": 70, "category_id": 2, "segmentation": {"size": [81, 78], "counts": "og04]2000000000000000000000000000000000mo3"}, "score": 0.21294008840569184},
+{"score": 0.9164788648800093, "segmentation": {"counts": "a=1e12N1000001O0000001O0000001O0000O10001O000O10001O000O100000Yh0", "size": [55, 52]}, "category_id": 1, "image_id": 11},
+	{"category_id": 2, "image_id": 80, "score": 0.12262434744182424, "segmentation": {"counts": "ko1b0X2000000000000000000000000000000000000000000000000000e`1", "size": [90, 67]}} ,	{"image_id": 40, "category_id": 2, "segmentation": {"size": [49, 77], "counts": "g6?R1000000000000000000000000000J60000000000000000000000000000000000000D<000000000000000000000000000000000000000Uk0", "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "extra": [true, false, null, "\u00e9\n\"q\""], "score": 0.6924326656345028}, {
+  "image_id": 7,
+  "category_id": 2,
+  "segmentation": {
+    "counts": "\u005c[21h13M3M3M1N2O2N10O2N2N2N3M3L_n1",
+    "size": [
+      58,
+      90
+    ]
+  },
+  "bbox": [
+    41.0,
+    26.0,
+    14.0,
+    16.0
+  ],
+  "score": 0.6617249728529196
+},
+{"image_id":11.0,"category_id":3,"segmentation":{"size":[55,52],"counts":"dk0j0m0000000000000000000000000000000000000000000000000000000000000000000000L"},"score":0.9357969387636952},
+	{"image_id": 20, "category_id": 2, "segmentation": {"size": [42, 47], "counts": "h>8Q12O0000000000000000000000000001Neh0"}, "score": 0.8186254563495466} ,	{"score": 0.05444349362651325, "segmentation": {"counts": "nf0e0f0000000000000000000000000000000000000000X\\1", "size": [43, 71], "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "category_id": 3, "image_id": 30}, {"category_id": 3, "extra": [true, false, null, "\u00e9\n\"q\""], "image_id": 13, "score": 0.3671068784438848, "segmentation": {"counts": "RZ2d0m02O000000000000000001Nk_1", "size": [50, 90]}},
+{"image_id": 50, "category_id": 3, "segmentation": {"size": [46, 78], "counts": "^>`0n000000nk2"}, "bbox": [10.0, 2.0, 4.0, 16.0], "score": 0.5671135473602531},
+	{
+  "image_id": 50,
+  "category_id": 3,
+  "segmentation": {
+    "counts": "T8;R12O000000000000000000000000000000000000000000000000000000000000000000000000000001Ne[1",
+    "size": [
+      46,
+      78
+    ]
+  },
+  "score": 0.1760729057042762
+} ,	{"image_id":100,"category_id":2,"segmentation":{"size":[59,41],"counts":"S?9b10000000000000h]1","note":{"a":[1,2,{"b":null}],"c":"x"}},"score":0.24028440128397954}, {"image_id": 9.0, "category_id": 3, "segmentation": {"size": [51, 57], "counts": "ll07\u005c100000000000000000000000000000_T1"}, "score": 0.46194113611493415},
+{"score": 0.5003447359861467, "extra": [true, false, null, "\u00e9\n\"q\""], "segmentation": {"counts": "`T3`0c11O00000000000000000000000000Oc<", "size": [67, 70]}, "category_id": 2, "image_id": 10},
+	{"bbox": [14.0, 24.0, 21.0, 14.0], "category_id": 3, "image_id": 12, "score": 0.8358310091382869, "segmentation": {"counts": "PP12S23M3N101O1O0O2O001O01O1O001N2O0O2N2N1O2Nfi0", "size": [71, 47]}} ,	{"image_id": 12, "category_id": 2, "segmentation": {"size": [71, 47], "counts": "RW2Q1V100000000000000VOXO5h0KXO5h0KXO5b9", "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "score": 0.8424061170791889}, {
+  "image_id": 13,
+  "category_id": 2,
+  "segmentation": {
+    "counts": "k[27Z12O000000000000000000000000000001NfT1",
+    "size": [
+      50,
+      90
+    ]
+  },
+  "score": 0.49908031768807504
+},
+{"image_id":20,"category_id":2,"segmentation":{"size":[42,47],"counts":"^14U12O000000000000000001Na\\1"},"score":0.6038997156500421},
+	{"image_id": 9, "category_id": 1, "segmentation": {"size": [51, 57], "counts": "^=i0j00000000^U2"}, "extra": [true, false, null, "é\n\"q\""], "score": 0.7047445203371671} ,	{"score": 0.11171360298992415, "bbox": [6.0, 3.0, 10.0, 18.0], "segmentation": {"counts": "o7b0h000000000000000000cX1", "size": [42, 47], "note": {"a": [1, 2, {"b": null}], "c": "x"}}, "category_id": 2, "image_id": 20.0}, {"category_id": 2, "image_id": 11, "score": 0.12818485289275566, "segmentation": {"counts": "T>=Z10000000000000H=K000000000000000000000000000000000000000000000000000000000000000000000L", "size": [55, 52]}},
+{"image_id": 13, "category_id": 2, "segmentation": {"size": [50, 90], "counts": "3a0Q100000000000000000000000000000000000k^3"}, "score": 0.42036402032921716},
+	{
+  "image_id": 11,
+  "category_id": 3,
+  "segmentation": {
+    "counts": "`>8_100000000000000000000000000000000000WZ1",
+    "size": [
+      55,
+      52
+    ]
+  },
+  "score": 1e-05
+} 
+]

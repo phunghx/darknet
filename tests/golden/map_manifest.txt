@@ -11,7 +11,7 @@ set	emptydets
 set	catnogt
 set	jsonstyle
 tool	tools/gen_map_golden.py	1ef2c90d32681758
-tool	tools/coco2tsv.py	0ba445fe30f61e61
+tool	tools/coco2tsv.py	d6a300441a75747c
 file	tests/golden/map_bounds.exp	8477	5bc51e263122f756
 file	tests/golden/map_bounds.json	7660	7805aedb95a064cd
 file	tests/golden/map_bounds.tsv	1499	c9037d31abab0767

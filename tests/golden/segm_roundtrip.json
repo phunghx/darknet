@@ -1,0 +1,156 @@
+{
+ "info": {
+  "description": "mask reader round trip",
+  "version": "1"
+ },
+ "licenses": [],
+ "images": [
+  {
+   "id": 7,
+   "width": 8,
+   "height": 6,
+   "file_name": "000000000007.jpg",
+   "extra": [
+    1,
+    {
+     "a": null
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "width": 12,
+   "height": 5,
+   "file_name": "000000000003.jpg"
+  }
+ ],
+ "categories": [
+  {
+   "id": 18,
+   "name": "dog",
+   "supercategory": "animal"
+  },
+  {
+   "id": 1,
+   "name": "person",
+   "supercategory": "person"
+  }
+ ],
+ "annotations": [
+  {
+   "id": 11,
+   "image_id": 7,
+   "category_id": 18,
+   "bbox": [
+    1.0,
+    0.0,
+    6.0,
+    6.0
+   ],
+   "area": 16.0,
+   "iscrowd": 0,
+   "segmentation": [
+    [
+     1,
+     1,
+     3,
+     1,
+     3,
+     3,
+     1,
+     3
+    ],
+    [
+     5,
+     0,
+     7,
+     0,
+     7,
+     2,
+     5,
+     2
+    ],
+    [
+     1,
+     4,
+     3,
+     4,
+     3,
+     6,
+     1,
+     6
+    ]
+   ],
+   "extra_key": "x"
+  },
+  {
+   "id": 12,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    0.5,
+    0.25,
+    9.5,
+    3.75
+   ],
+   "area": 40.5,
+   "iscrowd": 0,
+   "segmentation": [
+    [
+     0.30000000000000004,
+     1e-05,
+     10,
+     1e-05,
+     10,
+     4.0,
+     0.30000000000000004,
+     4.0
+    ]
+   ]
+  },
+  {
+   "id": 13,
+   "image_id": 7,
+   "category_id": 18,
+   "bbox": [
+    2.0,
+    0.0,
+    2.0,
+    6.0
+   ],
+   "area": 12.0,
+   "iscrowd": 1,
+   "segmentation": {
+    "counts": [
+     12,
+     12,
+     24
+    ],
+    "size": [
+     6,
+     8
+    ]
+   }
+  },
+  {
+   "id": 14,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    0.0,
+    0.0,
+    1.0,
+    5.0
+   ],
+   "area": 5.0,
+   "iscrowd": 0,
+   "segmentation": {
+    "counts": "05g1",
+    "size": [
+     5,
+     12
+    ]
+   }
+  }
+ ]
+}

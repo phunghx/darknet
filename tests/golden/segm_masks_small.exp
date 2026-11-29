@@ -1,0 +1,541 @@
+stats	0.3751772333392229	0.5568933237088639	0.38867115754204623	0.3534597818153707	0.5480198019801981	-1.0	0.35222326203208554	0.44811229946524067	0.44811229946524067	0.43335317460317463	0.5604166666666666	-1.0
+precmean	0	0	0	0.2572549562648572
+precmean	0	0	1	0.33647932343331294
+precmean	0	0	2	0.33647932343331294
+precmean	0	1	0	0.21794322289371793
+precmean	0	1	1	0.3086031817467461
+precmean	0	1	2	0.3086031817467461
+precmean	0	2	0	0.46732673267326735
+precmean	0	2	1	0.46732673267326735
+precmean	0	2	2	0.46732673267326735
+precmean	0	3	0	-1.0
+precmean	0	3	1	-1.0
+precmean	0	3	2	-1.0
+precmean	1	0	0	0.24394989498949898
+precmean	1	0	1	0.2920076666051698
+precmean	1	0	2	0.2920076666051698
+precmean	1	1	0	0.18745049504950495
+precmean	1	1	1	0.2412616261626162
+precmean	1	1	2	0.2412616261626162
+precmean	1	2	0	0.8
+precmean	1	2	1	0.8
+precmean	1	2	2	0.8
+precmean	1	3	0	-1.0
+precmean	1	3	1	-1.0
+precmean	1	3	2	-1.0
+precmean	2	0	0	0.34198019801980195
+precmean	2	0	1	0.40181136379891863
+precmean	2	0	2	0.40181136379891863
+precmean	2	1	0	0.3423345081760924
+precmean	2	1	1	0.4039262760862553
+precmean	2	1	2	0.4039262760862553
+precmean	2	2	0	0.4039603960396039
+precmean	2	2	1	0.4039603960396039
+precmean	2	2	2	0.4039603960396039
+precmean	2	3	0	-1.0
+precmean	2	3	1	-1.0
+precmean	2	3	2	-1.0
+precmean	3	0	0	0.3611331737569361
+precmean	3	0	1	0.47041057951949045
+precmean	3	0	2	0.47041057951949045
+precmean	3	1	0	0.3247869786978698
+precmean	3	1	1	0.46004804326586507
+precmean	3	1	2	0.46004804326586507
+precmean	3	2	0	0.5643564356435643
+precmean	3	2	1	0.5207920792079208
+precmean	3	2	2	0.5207920792079208
+precmean	3	3	0	-1.0
+precmean	3	3	1	-1.0
+precmean	3	3	2	-1.0
+recall	0	0	0	0	0.44
+recall	0	0	0	1	0.6
+recall	0	0	0	2	0.6
+recall	0	0	1	0	0.42857142857142855
+recall	0	0	1	1	0.6190476190476191
+recall	0	0	1	2	0.6190476190476191
+recall	0	0	2	0	0.5
+recall	0	0	2	1	0.5
+recall	0	0	2	2	0.5
+recall	0	0	3	0	-1.0
+recall	0	0	3	1	-1.0
+recall	0	0	3	2	-1.0
+recall	0	1	0	0	0.45
+recall	0	1	0	1	0.6
+recall	0	1	0	2	0.6
+recall	0	1	1	0	0.3888888888888889
+recall	0	1	1	1	0.5555555555555556
+recall	0	1	1	2	0.5555555555555556
+recall	0	1	2	0	1.0
+recall	0	1	2	1	1.0
+recall	0	1	2	2	1.0
+recall	0	1	3	0	-1.0
+recall	0	1	3	1	-1.0
+recall	0	1	3	2	-1.0
+recall	0	2	0	0	0.5
+recall	0	2	0	1	0.6363636363636364
+recall	0	2	0	2	0.6363636363636364
+recall	0	2	1	0	0.5
+recall	0	2	1	1	0.65
+recall	0	2	1	2	0.65
+recall	0	2	2	0	0.5
+recall	0	2	2	1	0.5
+recall	0	2	2	2	0.5
+recall	0	2	3	0	-1.0
+recall	0	2	3	1	-1.0
+recall	0	2	3	2	-1.0
+recall	0	3	0	0	0.5882352941176471
+recall	0	3	0	1	0.7647058823529411
+recall	0	3	0	2	0.7647058823529411
+recall	0	3	1	0	0.5714285714285714
+recall	0	3	1	1	0.7857142857142857
+recall	0	3	1	2	0.7857142857142857
+recall	0	3	2	0	0.6666666666666666
+recall	0	3	2	1	0.6666666666666666
+recall	0	3	2	2	0.6666666666666666
+recall	0	3	3	0	-1.0
+recall	0	3	3	1	-1.0
+recall	0	3	3	2	-1.0
+recall	1	0	0	0	0.44
+recall	1	0	0	1	0.6
+recall	1	0	0	2	0.6
+recall	1	0	1	0	0.42857142857142855
+recall	1	0	1	1	0.6190476190476191
+recall	1	0	1	2	0.6190476190476191
+recall	1	0	2	0	0.5
+recall	1	0	2	1	0.5
+recall	1	0	2	2	0.5
+recall	1	0	3	0	-1.0
+recall	1	0	3	1	-1.0
+recall	1	0	3	2	-1.0
+recall	1	1	0	0	0.4
+recall	1	1	0	1	0.55
+recall	1	1	0	2	0.55
+recall	1	1	1	0	0.3333333333333333
+recall	1	1	1	1	0.5
+recall	1	1	1	2	0.5
+recall	1	1	2	0	1.0
+recall	1	1	2	1	1.0
+recall	1	1	2	2	1.0
+recall	1	1	3	0	-1.0
+recall	1	1	3	1	-1.0
+recall	1	1	3	2	-1.0
+recall	1	2	0	0	0.45454545454545453
+recall	1	2	0	1	0.5909090909090909
+recall	1	2	0	2	0.5909090909090909
+recall	1	2	1	0	0.45
+recall	1	2	1	1	0.6
+recall	1	2	1	2	0.6
+recall	1	2	2	0	0.5
+recall	1	2	2	1	0.5
+recall	1	2	2	2	0.5
+recall	1	2	3	0	-1.0
+recall	1	2	3	1	-1.0
+recall	1	2	3	2	-1.0
+recall	1	3	0	0	0.5882352941176471
+recall	1	3	0	1	0.7647058823529411
+recall	1	3	0	2	0.7647058823529411
+recall	1	3	1	0	0.5714285714285714
+recall	1	3	1	1	0.7857142857142857
+recall	1	3	1	2	0.7857142857142857
+recall	1	3	2	0	0.6666666666666666
+recall	1	3	2	1	0.6666666666666666
+recall	1	3	2	2	0.6666666666666666
+recall	1	3	3	0	-1.0
+recall	1	3	3	1	-1.0
+recall	1	3	3	2	-1.0
+recall	2	0	0	0	0.44
+recall	2	0	0	1	0.6
+recall	2	0	0	2	0.6
+recall	2	0	1	0	0.42857142857142855
+recall	2	0	1	1	0.6190476190476191
+recall	2	0	1	2	0.6190476190476191
+recall	2	0	2	0	0.5
+recall	2	0	2	1	0.5
+recall	2	0	2	2	0.5
+recall	2	0	3	0	-1.0
+recall	2	0	3	1	-1.0
+recall	2	0	3	2	-1.0
+recall	2	1	0	0	0.4
+recall	2	1	0	1	0.5
+recall	2	1	0	2	0.5
+recall	2	1	1	0	0.3333333333333333
+recall	2	1	1	1	0.4444444444444444
+recall	2	1	1	2	0.4444444444444444
+recall	2	1	2	0	1.0
+recall	2	1	2	1	1.0
+recall	2	1	2	2	1.0
+recall	2	1	3	0	-1.0
+recall	2	1	3	1	-1.0
+recall	2	1	3	2	-1.0
+recall	2	2	0	0	0.45454545454545453
+recall	2	2	0	1	0.5909090909090909
+recall	2	2	0	2	0.5909090909090909
+recall	2	2	1	0	0.45
+recall	2	2	1	1	0.6
+recall	2	2	1	2	0.6
+recall	2	2	2	0	0.5
+recall	2	2	2	1	0.5
+recall	2	2	2	2	0.5
+recall	2	2	3	0	-1.0
+recall	2	2	3	1	-1.0
+recall	2	2	3	2	-1.0
+recall	2	3	0	0	0.5294117647058824
+recall	2	3	0	1	0.7058823529411765
+recall	2	3	0	2	0.7058823529411765
+recall	2	3	1	0	0.5
+recall	2	3	1	1	0.7142857142857143
+recall	2	3	1	2	0.7142857142857143
+recall	2	3	2	0	0.6666666666666666
+recall	2	3	2	1	0.6666666666666666
+recall	2	3	2	2	0.6666666666666666
+recall	2	3	3	0	-1.0
+recall	2	3	3	1	-1.0
+recall	2	3	3	2	-1.0
+recall	3	0	0	0	0.44
+recall	3	0	0	1	0.6
+recall	3	0	0	2	0.6
+recall	3	0	1	0	0.42857142857142855
+recall	3	0	1	1	0.6190476190476191
+recall	3	0	1	2	0.6190476190476191
+recall	3	0	2	0	0.5
+recall	3	0	2	1	0.5
+recall	3	0	2	2	0.5
+recall	3	0	3	0	-1.0
+recall	3	0	3	1	-1.0
+recall	3	0	3	2	-1.0
+recall	3	1	0	0	0.35
+recall	3	1	0	1	0.4
+recall	3	1	0	2	0.4
+recall	3	1	1	0	0.2777777777777778
+recall	3	1	1	1	0.3333333333333333
+recall	3	1	1	2	0.3333333333333333
+recall	3	1	2	0	1.0
+recall	3	1	2	1	1.0
+recall	3	1	2	2	1.0
+recall	3	1	3	0	-1.0
+recall	3	1	3	1	-1.0
+recall	3	1	3	2	-1.0
+recall	3	2	0	0	0.45454545454545453
+recall	3	2	0	1	0.5454545454545454
+recall	3	2	0	2	0.5454545454545454
+recall	3	2	1	0	0.45
+recall	3	2	1	1	0.55
+recall	3	2	1	2	0.55
+recall	3	2	2	0	0.5
+recall	3	2	2	1	0.5
+recall	3	2	2	2	0.5
+recall	3	2	3	0	-1.0
+recall	3	2	3	1	-1.0
+recall	3	2	3	2	-1.0
+recall	3	3	0	0	0.5294117647058824
+recall	3	3	0	1	0.7058823529411765
+recall	3	3	0	2	0.7058823529411765
+recall	3	3	1	0	0.5
+recall	3	3	1	1	0.7142857142857143
+recall	3	3	1	2	0.7142857142857143
+recall	3	3	2	0	0.6666666666666666
+recall	3	3	2	1	0.6666666666666666
+recall	3	3	2	2	0.6666666666666666
+recall	3	3	3	0	-1.0
+recall	3	3	3	1	-1.0
+recall	3	3	3	2	-1.0
+recall	4	0	0	0	0.4
+recall	4	0	0	1	0.52
+recall	4	0	0	2	0.52
+recall	4	0	1	0	0.38095238095238093
+recall	4	0	1	1	0.5238095238095238
+recall	4	0	1	2	0.5238095238095238
+recall	4	0	2	0	0.5
+recall	4	0	2	1	0.5
+recall	4	0	2	2	0.5
+recall	4	0	3	0	-1.0
+recall	4	0	3	1	-1.0
+recall	4	0	3	2	-1.0
+recall	4	1	0	0	0.35
+recall	4	1	0	1	0.4
+recall	4	1	0	2	0.4
+recall	4	1	1	0	0.2777777777777778
+recall	4	1	1	1	0.3333333333333333
+recall	4	1	1	2	0.3333333333333333
+recall	4	1	2	0	1.0
+recall	4	1	2	1	1.0
+recall	4	1	2	2	1.0
+recall	4	1	3	0	-1.0
+recall	4	1	3	1	-1.0
+recall	4	1	3	2	-1.0
+recall	4	2	0	0	0.45454545454545453
+recall	4	2	0	1	0.5454545454545454
+recall	4	2	0	2	0.5454545454545454
+recall	4	2	1	0	0.45
+recall	4	2	1	1	0.55
+recall	4	2	1	2	0.55
+recall	4	2	2	0	0.5
+recall	4	2	2	1	0.5
+recall	4	2	2	2	0.5
+recall	4	2	3	0	-1.0
+recall	4	2	3	1	-1.0
+recall	4	2	3	2	-1.0
+recall	4	3	0	0	0.5294117647058824
+recall	4	3	0	1	0.6470588235294118
+recall	4	3	0	2	0.6470588235294118
+recall	4	3	1	0	0.5
+recall	4	3	1	1	0.6428571428571429
+recall	4	3	1	2	0.6428571428571429
+recall	4	3	2	0	0.6666666666666666
+recall	4	3	2	1	0.6666666666666666
+recall	4	3	2	2	0.6666666666666666
+recall	4	3	3	0	-1.0
+recall	4	3	3	1	-1.0
+recall	4	3	3	2	-1.0
+recall	5	0	0	0	0.28
+recall	5	0	0	1	0.4
+recall	5	0	0	2	0.4
+recall	5	0	1	0	0.23809523809523808
+recall	5	0	1	1	0.38095238095238093
+recall	5	0	1	2	0.38095238095238093
+recall	5	0	2	0	0.5
+recall	5	0	2	1	0.5
+recall	5	0	2	2	0.5
+recall	5	0	3	0	-1.0
+recall	5	0	3	1	-1.0
+recall	5	0	3	2	-1.0
+recall	5	1	0	0	0.35
+recall	5	1	0	1	0.4
+recall	5	1	0	2	0.4
+recall	5	1	1	0	0.2777777777777778
+recall	5	1	1	1	0.3333333333333333
+recall	5	1	1	2	0.3333333333333333
+recall	5	1	2	0	1.0
+recall	5	1	2	1	1.0
+recall	5	1	2	2	1.0
+recall	5	1	3	0	-1.0
+recall	5	1	3	1	-1.0
+recall	5	1	3	2	-1.0
+recall	5	2	0	0	0.4090909090909091
+recall	5	2	0	1	0.5
+recall	5	2	0	2	0.5
+recall	5	2	1	0	0.4
+recall	5	2	1	1	0.5
+recall	5	2	1	2	0.5
+recall	5	2	2	0	0.5
+recall	5	2	2	1	0.5
+recall	5	2	2	2	0.5
+recall	5	2	3	0	-1.0
+recall	5	2	3	1	-1.0
+recall	5	2	3	2	-1.0
+recall	5	3	0	0	0.4117647058823529
+recall	5	3	0	1	0.5294117647058824
+recall	5	3	0	2	0.5294117647058824
+recall	5	3	1	0	0.35714285714285715
+recall	5	3	1	1	0.5
+recall	5	3	1	2	0.5
+recall	5	3	2	0	0.6666666666666666
+recall	5	3	2	1	0.6666666666666666
+recall	5	3	2	2	0.6666666666666666
+recall	5	3	3	0	-1.0
+recall	5	3	3	1	-1.0
+recall	5	3	3	2	-1.0
+recall	6	0	0	0	0.24
+recall	6	0	0	1	0.28
+recall	6	0	0	2	0.28
+recall	6	0	1	0	0.19047619047619047
+recall	6	0	1	1	0.23809523809523808
+recall	6	0	1	2	0.23809523809523808
+recall	6	0	2	0	0.5
+recall	6	0	2	1	0.5
+recall	6	0	2	2	0.5
+recall	6	0	3	0	-1.0
+recall	6	0	3	1	-1.0
+recall	6	0	3	2	-1.0
+recall	6	1	0	0	0.35
+recall	6	1	0	1	0.4
+recall	6	1	0	2	0.4
+recall	6	1	1	0	0.2777777777777778
+recall	6	1	1	1	0.3333333333333333
+recall	6	1	1	2	0.3333333333333333
+recall	6	1	2	0	1.0
+recall	6	1	2	1	1.0
+recall	6	1	2	2	1.0
+recall	6	1	3	0	-1.0
+recall	6	1	3	1	-1.0
+recall	6	1	3	2	-1.0
+recall	6	2	0	0	0.4090909090909091
+recall	6	2	0	1	0.5
+recall	6	2	0	2	0.5
+recall	6	2	1	0	0.4
+recall	6	2	1	1	0.5
+recall	6	2	1	2	0.5
+recall	6	2	2	0	0.5
+recall	6	2	2	1	0.5
+recall	6	2	2	2	0.5
+recall	6	2	3	0	-1.0
+recall	6	2	3	1	-1.0
+recall	6	2	3	2	-1.0
+recall	6	3	0	0	0.4117647058823529
+recall	6	3	0	1	0.47058823529411764
+recall	6	3	0	2	0.47058823529411764
+recall	6	3	1	0	0.35714285714285715
+recall	6	3	1	1	0.42857142857142855
+recall	6	3	1	2	0.42857142857142855
+recall	6	3	2	0	0.6666666666666666
+recall	6	3	2	1	0.6666666666666666
+recall	6	3	2	2	0.6666666666666666
+recall	6	3	3	0	-1.0
+recall	6	3	3	1	-1.0
+recall	6	3	3	2	-1.0
+recall	7	0	0	0	0.16
+recall	7	0	0	1	0.2
+recall	7	0	0	2	0.2
+recall	7	0	1	0	0.09523809523809523
+recall	7	0	1	1	0.14285714285714285
+recall	7	0	1	2	0.14285714285714285
+recall	7	0	2	0	0.5
+recall	7	0	2	1	0.5
+recall	7	0	2	2	0.5
+recall	7	0	3	0	-1.0
+recall	7	0	3	1	-1.0
+recall	7	0	3	2	-1.0
+recall	7	1	0	0	0.25
+recall	7	1	0	1	0.3
+recall	7	1	0	2	0.3
+recall	7	1	1	0	0.16666666666666666
+recall	7	1	1	1	0.2222222222222222
+recall	7	1	1	2	0.2222222222222222
+recall	7	1	2	0	1.0
+recall	7	1	2	1	1.0
+recall	7	1	2	2	1.0
+recall	7	1	3	0	-1.0
+recall	7	1	3	1	-1.0
+recall	7	1	3	2	-1.0
+recall	7	2	0	0	0.4090909090909091
+recall	7	2	0	1	0.45454545454545453
+recall	7	2	0	2	0.45454545454545453
+recall	7	2	1	0	0.4
+recall	7	2	1	1	0.45
+recall	7	2	1	2	0.45
+recall	7	2	2	0	0.5
+recall	7	2	2	1	0.5
+recall	7	2	2	2	0.5
+recall	7	2	3	0	-1.0
+recall	7	2	3	1	-1.0
+recall	7	2	3	2	-1.0
+recall	7	3	0	0	0.35294117647058826
+recall	7	3	0	1	0.4117647058823529
+recall	7	3	0	2	0.4117647058823529
+recall	7	3	1	0	0.2857142857142857
+recall	7	3	1	1	0.35714285714285715
+recall	7	3	1	2	0.35714285714285715
+recall	7	3	2	0	0.6666666666666666
+recall	7	3	2	1	0.6666666666666666
+recall	7	3	2	2	0.6666666666666666
+recall	7	3	3	0	-1.0
+recall	7	3	3	1	-1.0
+recall	7	3	3	2	-1.0
+recall	8	0	0	0	0.12
+recall	8	0	0	1	0.16
+recall	8	0	0	2	0.16
+recall	8	0	1	0	0.047619047619047616
+recall	8	0	1	1	0.09523809523809523
+recall	8	0	1	2	0.09523809523809523
+recall	8	0	2	0	0.5
+recall	8	0	2	1	0.5
+recall	8	0	2	2	0.5
+recall	8	0	3	0	-1.0
+recall	8	0	3	1	-1.0
+recall	8	0	3	2	-1.0
+recall	8	1	0	0	0.05
+recall	8	1	0	1	0.1
+recall	8	1	0	2	0.1
+recall	8	1	1	0	0.05555555555555555
+recall	8	1	1	1	0.1111111111111111
+recall	8	1	1	2	0.1111111111111111
+recall	8	1	2	0	0.0
+recall	8	1	2	1	0.0
+recall	8	1	2	2	0.0
+recall	8	1	3	0	-1.0
+recall	8	1	3	1	-1.0
+recall	8	1	3	2	-1.0
+recall	8	2	0	0	0.18181818181818182
+recall	8	2	0	1	0.22727272727272727
+recall	8	2	0	2	0.22727272727272727
+recall	8	2	1	0	0.2
+recall	8	2	1	1	0.25
+recall	8	2	1	2	0.25
+recall	8	2	2	0	0.0
+recall	8	2	2	1	0.0
+recall	8	2	2	2	0.0
+recall	8	2	3	0	-1.0
+recall	8	2	3	1	-1.0
+recall	8	2	3	2	-1.0
+recall	8	3	0	0	0.17647058823529413
+recall	8	3	0	1	0.23529411764705882
+recall	8	3	0	2	0.23529411764705882
+recall	8	3	1	0	0.14285714285714285
+recall	8	3	1	1	0.21428571428571427
+recall	8	3	1	2	0.21428571428571427
+recall	8	3	2	0	0.3333333333333333
+recall	8	3	2	1	0.3333333333333333
+recall	8	3	2	2	0.3333333333333333
+recall	8	3	3	0	-1.0
+recall	8	3	3	1	-1.0
+recall	8	3	3	2	-1.0
+recall	9	0	0	0	0.08
+recall	9	0	0	1	0.08
+recall	9	0	0	2	0.08
+recall	9	0	1	0	0.047619047619047616
+recall	9	0	1	1	0.047619047619047616
+recall	9	0	1	2	0.047619047619047616
+recall	9	0	2	0	0.25
+recall	9	0	2	1	0.25
+recall	9	0	2	2	0.25
+recall	9	0	3	0	-1.0
+recall	9	0	3	1	-1.0
+recall	9	0	3	2	-1.0
+recall	9	1	0	0	0.0
+recall	9	1	0	1	0.05
+recall	9	1	0	2	0.05
+recall	9	1	1	0	0.0
+recall	9	1	1	1	0.05555555555555555
+recall	9	1	1	2	0.05555555555555555
+recall	9	1	2	0	0.0
+recall	9	1	2	1	0.0
+recall	9	1	2	2	0.0
+recall	9	1	3	0	-1.0
+recall	9	1	3	1	-1.0
+recall	9	1	3	2	-1.0
+recall	9	2	0	0	0.13636363636363635
+recall	9	2	0	1	0.18181818181818182
+recall	9	2	0	2	0.18181818181818182
+recall	9	2	1	0	0.15
+recall	9	2	1	1	0.2
+recall	9	2	1	2	0.2
+recall	9	2	2	0	0.0
+recall	9	2	2	1	0.0
+recall	9	2	2	2	0.0
+recall	9	2	3	0	-1.0
+recall	9	2	3	1	-1.0
+recall	9	2	3	2	-1.0
+recall	9	3	0	0	0.11764705882352941
+recall	9	3	0	1	0.17647058823529413
+recall	9	3	0	2	0.17647058823529413
+recall	9	3	1	0	0.14285714285714285
+recall	9	3	1	1	0.21428571428571427
+recall	9	3	1	2	0.21428571428571427
+recall	9	3	2	0	0.0
+recall	9	3	2	1	0.0
+recall	9	3	2	2	0.0
+recall	9	3	3	0	-1.0
+recall	9	3	3	1	-1.0
+recall	9	3	3	2	-1.0
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.375
+summary	 Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = 0.557
+summary	 Average Precision  (AP) @[ IoU=0.75      | area=   all | maxDets=100 ] = 0.389
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area= small | maxDets=100 ] = 0.353
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = 0.548
+summary	 Average Precision  (AP) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = -1.000
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=  1 ] = 0.352
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets= 10 ] = 0.448
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.448
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area= small | maxDets=100 ] = 0.433
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = 0.560
+summary	 Average Recall     (AR) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = -1.000

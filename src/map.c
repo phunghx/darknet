@@ -1,10 +1,12 @@
-// COCO box AP, a port of pycocotools 2.0.11 COCOeval (bbox). See src/map.h and
-// .planmcp/spec-m2b-map.md; "cocoeval.py:N" is a line of that install.
+// COCO box AP and mask AP, a port of pycocotools 2.0.11 COCOeval (bbox and segm). See src/map.h,
+// .planmcp/spec-m2b-map.md (boxes) and .planmcp/spec-m2c1-segm-ap.md (masks); "cocoeval.py:N" is a
+// line of that install.
 //
 // This file is compiled with -fno-fast-math -ffp-contract=off (Makefile): under
 // -Ofast tp/npig may become tp*(1/npig) and move a searchsorted result against
 // the recall thresholds.
 #include "map.h"
+#include "rle.h"
 
 #include <errno.h>
 #include <float.h>
@@ -16,6 +18,8 @@
 
 size_t map_limit_file = (size_t)1 << 30;
 int map_limit_dets = 1 << 24;
+size_t map_limit_runs = (size_t)1 << 27;
+int map_limit_polys = 1 << 16;
 
 #define MAP_MAX_IMAGES (1 << 24)
 #define MAP_MAX_CATS (1 << 16)
@@ -23,6 +27,9 @@ int map_limit_dets = 1 << 24;
 #define MAP_NUM_MAX 64      // longest number token
 #define MAP_JSON_DEPTH 32   // open [ and { at most
 #define MAP_INT_LIM 2147483648.0
+#define MAP_MAX_POLY_NUMS (1 << 20)   // numbers of one polygon
+#define MAP_GT_V2_LINE 23             // the shortest annotation line of version 2: 8 one-char fields, 8 TABs, "U1x1:1", LF
+#define MAP_GT_V1_LINE 16
 
 // ------------------------------------------------------------------ messages
 static int map_fail(char *err, size_t errlen, const char *name, int has_off, size_t off, const char *fmt, ...)
@@ -213,19 +220,31 @@ static int map_read_file(const char *path, char **out, size_t *outlen, char *err
 
 // ================================================================== ground truth (TSV)
 struct map_gt {
+    int version;           // 1 or 2
     int ni, nc, na;
     int *img_id;           // [ni] ascending
+    uint32_t *img_h, *img_w;   // [ni] height and width of the images, in the order of img_id
     int *cat_id;           // [nc] ascending
     int *a_img;            // [na] index into img_id
     int *a_cat;            // [na] index into cat_id
     double *a_box;         // [na][4]
     double *a_area;        // [na]
     unsigned char *a_crowd;
+    // version 2: the masks, one pool of counts, annotation i holds pool[a_off[i] .. a_off[i+1])
+    uint32_t *pool;
+    size_t pool_n, pool_cap;
+    size_t *a_off;         // [na + 1]
+    double *a_mbb;         // [na][4] bounding box of the mask
 };
 
 void map_gt_free(map_gt *g)
 {
     if (!g) return;
+    free(g->img_h);
+    free(g->img_w);
+    free(g->pool);
+    free(g->a_off);
+    free(g->a_mbb);
     free(g->img_id);
     free(g->cat_id);
     free(g->a_img);
@@ -250,6 +269,22 @@ void map_gt_ann(const map_gt *g, int i, int *img, int *cat, double bbox[4], doub
     if (bbox) memcpy(bbox, g->a_box + (size_t)4 * i, 4 * sizeof(double));
     if (area) *area = g->a_area[i];
     if (crowd) *crowd = g->a_crowd[i];
+}
+
+int map_gt_version(const map_gt *g)
+{
+    return g->version;
+}
+
+int map_gt_mask(const map_gt *g, int i, uint32_t *h, uint32_t *w, size_t *m, const uint32_t **runs, double bb[4])
+{
+    if (g->version != 2) return -1;
+    if (h) *h = g->img_h[g->a_img[i]];
+    if (w) *w = g->img_w[g->a_img[i]];
+    if (m) *m = g->a_off[i + 1] - g->a_off[i];
+    if (runs) *runs = g->pool + g->a_off[i];
+    if (bb) memcpy(bb, g->a_mbb + (size_t)4 * i, 4 * sizeof(double));
+    return 0;
 }
 
 static int map_cmp_int(const void *a, const void *b)
@@ -344,16 +379,266 @@ static int map_find_id(const int *ids, int n, int id)
     return lo < n && ids[lo] == id ? lo : -1;
 }
 
+// ---- version 2: the segmentation field of an annotation line
+// append counts to a pool of counts; the limit is checked before the pool grows. 0, -1 over the limit, -2 out of memory
+static int map_pool_append(uint32_t **pool, size_t *n, size_t *cap, const uint32_t *c, size_t m)
+{
+    if (m > map_limit_runs || *n > map_limit_runs - m) return -1;
+    if (*n + m > *cap) {
+        size_t nc = *cap ? *cap : 1024;
+        uint32_t *q;
+        while (nc < *n + m) nc *= 2;
+        q = realloc(*pool, nc * sizeof **pool);
+        if (!q) return -2;
+        *pool = q;
+        *cap = nc;
+    }
+    if (m) memcpy(*pool + *n, c, m * sizeof *c);
+    *n += m;
+    return 0;
+}
+
+typedef struct {
+    rle_t *r;
+    size_t n, cap;
+} map_rlelist;
+
+static void map_rlelist_free(map_rlelist *l)
+{
+    size_t i;
+    for (i = 0; i < l->n; ++i) rle_free(&l->r[i]);
+    free(l->r);
+    memset(l, 0, sizeof *l);
+}
+
+// "<h>x<w>:" at s (after the tag); both must be the image's. *rest: the byte after the colon.
+static int map_tsv_size(const char *name, const char *buf, const char *s, const char *e, uint32_t ih, uint32_t iw, const char **rest, uint32_t *h, uint32_t *w,
+                        char *err, size_t errlen)
+{
+    const char *x = s < e ? memchr(s, 'x', (size_t)(e - s)) : 0, *colon;
+    long hv, wv;
+    int rc;
+    if (!x) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "mask size needs <h>x<w>: (there is no 'x')");
+    rc = map_tsv_int(s, x, &hv);
+    if (rc == 1) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "mask height is not a canonical integer");
+    if (rc == 2) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "mask height is not below 2^31");
+    colon = memchr(x + 1, ':', (size_t)(e - (x + 1)));
+    if (!colon) return map_fail(err, errlen, name, 1, (size_t)(x + 1 - buf), "mask size needs a ':' after <h>x<w>");
+    rc = map_tsv_int(x + 1, colon, &wv);
+    if (rc == 1) return map_fail(err, errlen, name, 1, (size_t)(x + 1 - buf), "mask width is not a canonical integer");
+    if (rc == 2) return map_fail(err, errlen, name, 1, (size_t)(x + 1 - buf), "mask width is not below 2^31");
+    if ((uint32_t)hv != ih || (uint32_t)wv != iw)
+        return map_fail(err, errlen, name, 1, (size_t)(s - buf), "mask size %ldx%ld differs from the image's %ux%u", hv, wv, (unsigned)ih, (unsigned)iw);
+    *h = (uint32_t)hv;
+    *w = (uint32_t)wv;
+    *rest = colon + 1;
+    return 0;
+}
+
+// P poly (; poly)*: the polygons rasterised at the image's size and merged
+static int map_tsv_polys(const char *name, const char *buf, const char *s, const char *e, uint32_t ih, uint32_t iw, rle_t *out, char *err, size_t errlen)
+{
+    const char *p = s;
+    double *xy = 0;
+    size_t xycap = 0;
+    map_rlelist L;
+    int ret = -1;
+    memset(&L, 0, sizeof L);
+    for (;;) {
+        const char *q = memchr(p, ';', (size_t)(e - p)), *t;
+        const char *why = 0;
+        size_t nn = 0;
+        rle_t r;
+        if (!q) q = e;
+        if (L.n >= (size_t)(map_limit_polys > 0 ? map_limit_polys : 0)) {
+            map_fail(err, errlen, name, 1, (size_t)(p - buf), "more than %d polygons in one annotation", map_limit_polys);
+            goto done;
+        }
+        if (p == q) {
+            map_fail(err, errlen, name, 1, (size_t)(p - buf), "polygon is empty (an even number of at least 6 numbers is needed)");
+            goto done;
+        }
+        for (t = p;;) {
+            const char *c = memchr(t, ',', (size_t)(q - t)), *te = c ? c : q;
+            size_t tl = (size_t)(te - t);
+            double v;
+            if (tl > MAP_NUM_MAX || !map_num_grammar(t, tl)) {
+                map_fail(err, errlen, name, 1, (size_t)(t - buf), "polygon coordinate is not a number (Python repr grammar)");
+                goto done;
+            }
+            if (map_num_value(t, tl, &v)) {
+                map_fail(err, errlen, name, 1, (size_t)(t - buf), "polygon coordinate is not finite");
+                goto done;
+            }
+            if (!(fabs(v) <= RLE_MAX_COORD)) {
+                map_fail(err, errlen, name, 1, (size_t)(t - buf), "polygon coordinate is beyond +-2^20");
+                goto done;
+            }
+            if (nn >= MAP_MAX_POLY_NUMS) {
+                map_fail(err, errlen, name, 1, (size_t)(p - buf), "polygon has more than %d numbers", MAP_MAX_POLY_NUMS);
+                goto done;
+            }
+            if (nn == xycap) {
+                size_t nc = xycap ? xycap * 2 : 32;
+                double *nx = realloc(xy, nc * sizeof *xy);
+                if (!nx) {
+                    map_fail(err, errlen, name, 0, 0, "out of memory");
+                    goto done;
+                }
+                xy = nx;
+                xycap = nc;
+            }
+            xy[nn++] = v;
+            if (!c) break;
+            t = c + 1;
+        }
+        if (nn < 6 || (nn & 1)) {
+            map_fail(err, errlen, name, 1, (size_t)(p - buf), "polygon needs an even number of at least 6 numbers, found %zu", nn);
+            goto done;
+        }
+        if (rle_from_poly(&r, xy, nn / 2, ih, iw, &why)) {
+            map_fail(err, errlen, name, 1, (size_t)(p - buf), "polygon: %s", why ? why : "cannot be rasterised");
+            goto done;
+        }
+        if (L.n == L.cap) {
+            size_t nc = L.cap ? L.cap * 2 : 4;
+            rle_t *nl = realloc(L.r, nc * sizeof *nl);
+            if (!nl) {
+                rle_free(&r);
+                map_fail(err, errlen, name, 0, 0, "out of memory");
+                goto done;
+            }
+            L.r = nl;
+            L.cap = nc;
+        }
+        L.r[L.n++] = r;
+        if (q == e) break;
+        p = q + 1;
+    }
+    if (rle_merge(out, L.r, L.n)) {
+        map_fail(err, errlen, name, 1, (size_t)(s - buf), "cannot merge the polygons");
+        goto done;
+    }
+    ret = 0;
+done:
+    map_rlelist_free(&L);
+    free(xy);
+    return ret;
+}
+
+// U<h>x<w>:c0,c1,...
+static int map_tsv_ucounts(const char *name, const char *buf, const char *s, const char *e, uint32_t h, uint32_t w, size_t pool_n, rle_t *out, char *err,
+                           size_t errlen)
+{
+    const char *p = s, *why = 0;
+    uint32_t *c = 0;
+    size_t n = 0, cap = 0;
+    if (s == e) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "counts list is empty");
+    for (;;) {
+        const char *q = memchr(p, ',', (size_t)(e - p)), *te = q ? q : e, *d;
+        size_t tl = (size_t)(te - p);
+        uint64_t v = 0;
+        if (tl == 0 || (p[0] == '0' && tl > 1)) {
+            free(c);
+            return map_fail(err, errlen, name, 1, (size_t)(p - buf), "count is not a canonical integer");
+        }
+        for (d = p; d < te; ++d) {
+            if (*d < '0' || *d > '9') {
+                free(c);
+                return map_fail(err, errlen, name, 1, (size_t)(p - buf), "count is not a canonical integer");
+            }
+        }
+        if (tl > 10) {
+            free(c);
+            return map_fail(err, errlen, name, 1, (size_t)(p - buf), "count is not below 2^32");
+        }
+        for (d = p; d < te; ++d) v = v * 10 + (uint64_t)(*d - '0');
+        if (v > 0xffffffffULL) {
+            free(c);
+            return map_fail(err, errlen, name, 1, (size_t)(p - buf), "count is not below 2^32");
+        }
+        if (n >= map_limit_runs || pool_n > map_limit_runs - n - 1) {
+            free(c);
+            return map_fail(err, errlen, name, 1, (size_t)(p - buf), "run pool over the limit of %zu counts", map_limit_runs);
+        }
+        if (n == cap) {
+            size_t nc = cap ? cap * 2 : 64;
+            uint32_t *nx = realloc(c, nc * sizeof *c);
+            if (!nx) {
+                free(c);
+                return map_fail(err, errlen, name, 0, 0, "out of memory");
+            }
+            c = nx;
+            cap = nc;
+        }
+        c[n++] = (uint32_t)v;
+        if (!q) break;
+        p = q + 1;
+    }
+    out->h = h;
+    out->w = w;
+    out->m = n;
+    out->cnts = c;
+    if (rle_check(out, &why)) {
+        rle_free(out);
+        return map_fail(err, errlen, name, 1, (size_t)(s - buf), "counts: %s", why ? why : "not a valid mask");
+    }
+    return 0;
+}
+
+// the segmentation field s..e of annotation ai on an image of ih x iw: stored in the pool of g
+static int map_tsv_seg(map_gt *g, size_t ai, const char *name, const char *buf, const char *s, const char *e, uint32_t ih, uint32_t iw, char *err, size_t errlen)
+{
+    rle_t r;
+    const char *rest, *why = 0;
+    uint32_t h, w;
+    int rc;
+    memset(&r, 0, sizeof r);
+    if (s == e) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "segmentation is empty (expected P, U or S)");
+    switch (*s) {
+    case 'P':
+        if (map_tsv_polys(name, buf, s + 1, e, ih, iw, &r, err, errlen)) return -1;
+        break;
+    case 'U':
+        if (map_tsv_size(name, buf, s + 1, e, ih, iw, &rest, &h, &w, err, errlen)) return -1;
+        if (map_tsv_ucounts(name, buf, rest, e, h, w, g->pool_n, &r, err, errlen)) return -1;
+        break;
+    case 'S': {
+        size_t off = 0;
+        if (map_tsv_size(name, buf, s + 1, e, ih, iw, &rest, &h, &w, err, errlen)) return -1;
+        if (rle_from_string(&r, rest, (size_t)(e - rest), h, w, &off, &why)) return map_fail(err, errlen, name, 1, (size_t)(rest - buf) + off, "counts string: %s", why ? why : "invalid");
+        if (rle_check(&r, &why)) {
+            rle_free(&r);
+            return map_fail(err, errlen, name, 1, (size_t)(rest - buf), "counts string: %s", why ? why : "not a valid mask");
+        }
+        break;
+    }
+    default:
+        return map_fail(err, errlen, name, 1, (size_t)(s - buf), "unknown segmentation tag '%c' (expected P, U or S)", *s);
+    }
+    rc = map_pool_append(&g->pool, &g->pool_n, &g->pool_cap, r.cnts, r.m);
+    if (rc) {
+        rle_free(&r);
+        if (rc == -1) return map_fail(err, errlen, name, 1, (size_t)(s - buf), "run pool over the limit of %zu counts", map_limit_runs);
+        return map_fail(err, errlen, name, 0, 0, "out of memory");
+    }
+    g->a_off[ai + 1] = g->pool_n;
+    rle_bbox(ih, r.cnts, r.m, g->a_mbb + (size_t)4 * ai);
+    rle_free(&r);
+    return 0;
+}
+
 int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, char *err, size_t errlen)
 {
     const char *end = buf + len, *p = buf, *le;
-    const char *fs[8], *fe[8];
+    const char *fs[9], *fe[9];
     map_gt *g = 0;
     int *img_file = 0, *cat_file = 0;
+    uint32_t *fw = 0, *fh = 0;   // width and height of the image lines, in file order
     long NI, NC, NA, v, v2;
     long i;
-    size_t j;
-    int nf, ret = -1;
+    size_t j, ver_off;
+    int nf, ret = -1, ver;
     *out = 0;
     if (len == 0) return map_fail(err, errlen, name, 1, 0, "empty file");
     for (j = 0; j < len; ++j) {
@@ -368,9 +653,12 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
     nf = map_split_tabs(p, le, fs, fe, 8);
     if (nf != 5) return map_fail(err, errlen, name, 1, 0, "header needs 5 fields (MAPGT, version, NI, NC, NA), found %d", nf);
     if ((size_t)(fe[0] - fs[0]) != 5 || memcmp(fs[0], "MAPGT", 5) != 0) return map_fail(err, errlen, name, 1, 0, "wrong magic (expected MAPGT)");
-    if ((size_t)(fe[1] - fs[1]) != 1 || fs[1][0] != '1') return map_fail(err, errlen, name, 1, (size_t)(fs[1] - buf), "unsupported version (expected 1)");
+    if ((size_t)(fe[1] - fs[1]) != 1 || (fs[1][0] != '1' && fs[1][0] != '2')) return map_fail(err, errlen, name, 1, (size_t)(fs[1] - buf), "unsupported version (expected 1 or 2)");
+    ver = fs[1][0] - '0';
+    ver_off = (size_t)(fs[1] - buf);
     g = calloc(1, sizeof *g);
     if (!g) return map_fail(err, errlen, name, 0, 0, "out of memory");
+    g->version = ver;
     TSV_INT(fs[2], fe[2], NI, "image count");
     TSV_INT(fs[3], fe[3], NC, "category count");
     TSV_INT(fs[4], fe[4], NA, "annotation count");
@@ -387,8 +675,25 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
         goto done;
     }
     p = le + 1;
-    // each line needs at least 6 (image), 2 (category), 16 (annotation) bytes
-    if ((uint64_t)NI * 6 + (uint64_t)NC * 2 + (uint64_t)NA * 16 > (uint64_t)(end - p)) {
+    if (ver == 2 && NA > 0) {
+        // a version 2 file whose first annotation line has 8 fields has a version 1 body: reported at the version field.
+        // The line is found by skipping the image and category lines, which allocates nothing.
+        const char *q = p;
+        long skip = NI + NC;
+        while (skip-- > 0 && q < end) {
+            const char *nl = memchr(q, '\n', (size_t)(end - q));
+            q = nl ? nl + 1 : end;
+        }
+        if (q < end) {
+            const char *qe = memchr(q, '\n', (size_t)(end - q));
+            if (map_split_tabs(q, qe ? qe : end, fs, fe, 9) == 8) {
+                ret = map_fail(err, errlen, name, 1, ver_off, "version 2 needs 9 fields per annotation line, found 8 (a version 1 body?)");
+                goto done;
+            }
+        }
+    }
+    // each line needs at least 6 (image), 2 (category), 16 (version 1) or 23 (version 2) bytes (annotation)
+    if ((uint64_t)NI * 6 + (uint64_t)NC * 2 + (uint64_t)NA * (ver == 2 ? MAP_GT_V2_LINE : MAP_GT_V1_LINE) > (uint64_t)(end - p)) {
         ret = map_fail(err, errlen, name, 1, 0, "the counts (%ld, %ld, %ld) cannot fit the %zu bytes after the header", NI, NC, NA, (size_t)(end - p));
         goto done;
     }
@@ -404,7 +709,20 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
     g->a_box = malloc(((size_t)NA + 1) * 4 * sizeof(double));
     g->a_area = malloc(((size_t)NA + 1) * sizeof(double));
     g->a_crowd = malloc((size_t)NA + 1);
-    if (!img_file || !cat_file || !g->img_id || !g->cat_id || !g->a_img || !g->a_cat || !g->a_box || !g->a_area || !g->a_crowd) {
+    g->img_h = malloc(((size_t)NI + 1) * sizeof(uint32_t));
+    g->img_w = malloc(((size_t)NI + 1) * sizeof(uint32_t));
+    fw = malloc(((size_t)NI + 1) * sizeof(uint32_t));
+    fh = malloc(((size_t)NI + 1) * sizeof(uint32_t));
+    if (ver == 2) {
+        g->a_off = calloc((size_t)NA + 1, sizeof(size_t));
+        g->a_mbb = malloc(((size_t)NA + 1) * 4 * sizeof(double));
+        if (!g->a_off || !g->a_mbb) {
+            ret = map_fail(err, errlen, name, 0, 0, "out of memory");
+            goto done;
+        }
+    }
+    if (!img_file || !cat_file || !g->img_id || !g->cat_id || !g->a_img || !g->a_cat || !g->a_box || !g->a_area || !g->a_crowd || !g->img_h || !g->img_w || !fw ||
+        !fh) {
         ret = map_fail(err, errlen, name, 0, 0, "out of memory");
         goto done;
     }
@@ -437,7 +755,9 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
                 ret = map_fail(err, errlen, name, 1, (size_t)(fs[2] - buf), "height must be at least 1");
                 goto done;
             }
+            fh[i] = (uint32_t)h;
         }
+        fw[i] = (uint32_t)v2;
         img_file[i] = (int)v;
         p = le + 1;
     }
@@ -457,6 +777,11 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
             ret = map_fail(err, errlen, name, 1, (size_t)(q - buf), "duplicate image id %d", g->img_id[i]);
             goto done;
         }
+    }
+    for (i = 0; i < NI; ++i) {
+        int pos = map_find_id(g->img_id, g->ni, img_file[i]);
+        g->img_h[pos] = fh[i];
+        g->img_w[pos] = fw[i];
     }
     // ---- category lines
     for (i = 0; i < NC; ++i) {
@@ -508,10 +833,12 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
             ret = map_fail(err, errlen, name, 1, len, "missing line feed after annotation line %ld", i + 1);
             goto done;
         }
-        nf = map_split_tabs(p, le, fs, fe, 8);
-        if (nf != 8) {
+        nf = map_split_tabs(p, le, fs, fe, 9);
+        if (nf != (ver == 2 ? 9 : 8)) {
             ret = map_fail(err, errlen, name, 1, (size_t)(p - buf),
-                           "annotation line needs 8 fields (image_id, category_id, x, y, w, h, area, iscrowd), found %d", nf);
+                           ver == 2 ? "annotation line needs 9 fields (image_id, category_id, x, y, w, h, area, iscrowd, segmentation), found %d"
+                                    : "annotation line needs 8 fields (image_id, category_id, x, y, w, h, area, iscrowd), found %d",
+                           nf);
             goto done;
         }
         TSV_INT(fs[0], fe[0], v, "image_id");
@@ -536,6 +863,7 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
         memcpy(g->a_box + (size_t)4 * i, x, 4 * sizeof(double));
         g->a_area[i] = x[4];
         g->a_crowd[i] = (unsigned char)v;
+        if (ver == 2 && map_tsv_seg(g, (size_t)i, name, buf, fs[8], fe[8], g->img_h[g->a_img[i]], g->img_w[g->a_img[i]], err, errlen)) goto done;
         p = le + 1;
     }
     if (p != end) {
@@ -548,6 +876,8 @@ int map_gt_parse(const char *name, const char *buf, size_t len, map_gt **out, ch
 done:
     free(img_file);
     free(cat_file);
+    free(fw);
+    free(fh);
     map_gt_free(g);
     return ret;
 }
@@ -565,11 +895,23 @@ int map_gt_read(const char *path, map_gt **out, char *err, size_t errlen)
 }
 
 // ================================================================== detections (JSON)
+#define MAP_DET_MASK 1   // flags: the detection has a stored mask
+
 struct map_dets {
     int n, cap;
     int *img, *cat;
     double *box;     // [n][4]
     double *score;
+    // MAP_SEGM readers: how the file was read, and the masks (detection i holds pool[off[i] .. off[i+1]))
+    int iou_type;
+    int box_mode;
+    uint32_t *pool;
+    size_t pool_n, pool_cap;
+    size_t *off;             // [cap + 1]
+    uint32_t *mh, *mw;       // [n] size of the mask
+    double *mbb;             // [n][4] bounding box of the mask
+    double *area;            // [n] the area that decides the area range
+    unsigned char *flags;    // [n]
 };
 
 void map_dets_free(map_dets *d)
@@ -579,7 +921,31 @@ void map_dets_free(map_dets *d)
     free(d->cat);
     free(d->box);
     free(d->score);
+    free(d->pool);
+    free(d->off);
+    free(d->mh);
+    free(d->mw);
+    free(d->mbb);
+    free(d->area);
+    free(d->flags);
     free(d);
+}
+
+int map_dets_box_mode(const map_dets *d)
+{
+    return d->box_mode;
+}
+
+int map_dets_mask(const map_dets *d, int i, uint32_t *h, uint32_t *w, size_t *m, const uint32_t **runs, double bb[4], double *area)
+{
+    if (area) *area = d->iou_type == MAP_SEGM ? d->area[i] : d->box[(size_t)4 * i + 2] * d->box[(size_t)4 * i + 3];
+    if (d->iou_type != MAP_SEGM || !(d->flags[i] & MAP_DET_MASK)) return -1;
+    if (h) *h = d->mh[i];
+    if (w) *w = d->mw[i];
+    if (m) *m = d->off[i + 1] - d->off[i];
+    if (runs) *runs = d->pool + d->off[i];
+    if (bb) memcpy(bb, d->mbb + (size_t)4 * i, 4 * sizeof(double));
+    return 0;
 }
 
 int map_dets_count(const map_dets *d)
@@ -912,11 +1278,395 @@ static int map_jdet(map_jp *c, map_dets *d)
     return 0;
 }
 
+// ---- MAP_SEGM: one detection object with an optional bbox and a segmentation
+#define MAP_JFAIL(...)             \
+    do {                           \
+        map_jerr(__VA_ARGS__);     \
+        goto out;                  \
+    } while (0)
+
+// an integral number in [lo, hi) at c->pos
+static int map_jint_in(map_jp *c, const char *what, double lo, double hi, double *out)
+{
+    double v;
+    size_t start;
+    map_jws(c);
+    start = c->pos;
+    if (map_jdouble(c, what, &v)) return -1;
+    if (v != floor(v)) return map_jerr(c, start, "%s must be an integral number", what);
+    if (!(v >= lo && v < hi)) return map_jerr(c, start, "%s is out of range (it must be in [%.0f, %.0f))", what, lo, hi);
+    *out = v;
+    return 0;
+}
+
+// "bbox": [] (*nbox 0) or 4 numbers (*nbox 4)
+static int map_jbbox_opt(map_jp *c, double box[4], int *nbox)
+{
+    int q;
+    map_jws(c);
+    if (c->pos >= c->len) return map_jerr(c, c->len, "bbox is missing");
+    if (c->buf[c->pos] != '[') return map_jerr(c, c->pos, "bbox must be an array of 4 numbers (or [])");
+    ++c->pos;
+    map_jws(c);
+    if (c->pos < c->len && c->buf[c->pos] == ']') {
+        ++c->pos;
+        *nbox = 0;
+        return 0;
+    }
+    for (q = 0; q < 4; ++q) {
+        map_jws(c);
+        if (q > 0) {
+            if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated bbox");
+            if (c->buf[c->pos] == ']') return map_jerr(c, c->pos, "bbox needs exactly 4 numbers, found %d", q);
+            if (c->buf[c->pos] != ',') return map_jerr(c, c->pos, "expected ',' or ']' in bbox");
+            ++c->pos;
+            map_jws(c);
+        }
+        if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated bbox");
+        if (c->buf[c->pos] == ']') return map_jerr(c, c->pos, "bbox needs exactly 4 numbers, found %d", q);
+        if (map_jdouble(c, "bbox element", &box[q])) return -1;
+    }
+    map_jws(c);
+    if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated bbox");
+    if (c->buf[c->pos] == ',') {
+        ++c->pos;
+        map_jws(c);
+        return map_jerr(c, c->pos < c->len ? c->pos : c->len, "bbox needs exactly 4 numbers, found more");
+    }
+    if (c->buf[c->pos] != ']') return map_jerr(c, c->pos, "expected ',' or ']' in bbox");
+    ++c->pos;
+    *nbox = 4;
+    return 0;
+}
+
+// "size": [h, w]
+static int map_jsize(map_jp *c, uint32_t *h, uint32_t *w)
+{
+    double v[2];
+    int q;
+    map_jws(c);
+    if (c->pos >= c->len) return map_jerr(c, c->len, "size is missing");
+    if (c->buf[c->pos] != '[') return map_jerr(c, c->pos, "size must be an array of 2 integers [h, w]");
+    ++c->pos;
+    for (q = 0; q < 2; ++q) {
+        map_jws(c);
+        if (q > 0) {
+            if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated size");
+            if (c->buf[c->pos] == ']') return map_jerr(c, c->pos, "size needs exactly 2 numbers, found %d", q);
+            if (c->buf[c->pos] != ',') return map_jerr(c, c->pos, "expected ',' or ']' in size");
+            ++c->pos;
+            map_jws(c);
+        }
+        if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated size");
+        if (c->buf[c->pos] == ']') return map_jerr(c, c->pos, "size needs exactly 2 numbers, found %d", q);
+        if (map_jint_in(c, "size element", 1, MAP_INT_LIM, &v[q])) return -1;
+    }
+    map_jws(c);
+    if (c->pos >= c->len) return map_jerr(c, c->len, "unterminated size");
+    if (c->buf[c->pos] == ',') {
+        ++c->pos;
+        map_jws(c);
+        return map_jerr(c, c->pos < c->len ? c->pos : c->len, "size needs exactly 2 numbers, found more");
+    }
+    if (c->buf[c->pos] != ']') return map_jerr(c, c->pos, "expected ',' or ']' in size");
+    ++c->pos;
+    *h = (uint32_t)v[0];
+    *w = (uint32_t)v[1];
+    return 0;
+}
+
+// The source offset of byte `target` of the unescaped value of the JSON string whose opening quote is at q (a byte that
+// an escape made is reported at its backslash). The string was already read once, so it is well formed.
+static size_t map_jstr_src(const map_jp *c, size_t q, size_t target)
+{
+    size_t pos = q + 1, n = 0;
+    for (;;) {
+        unsigned char ch = (unsigned char)c->buf[pos];
+        size_t start = pos, bytes = 1;
+        if (ch == '"') return pos;
+        if (ch == '\\') {
+            if (c->buf[pos + 1] == 'u') {
+                unsigned u = 0;
+                int h;
+                for (h = 0; h < 4; ++h) {
+                    char d = c->buf[pos + 2 + (size_t)h];
+                    u = u * 16 + (unsigned)(d <= '9' ? d - '0' : (d | 0x20) - 'a' + 10);
+                }
+                bytes = u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
+                pos += 6;
+            } else pos += 2;
+        } else ++pos;
+        if (target < n + bytes) return start;
+        n += bytes;
+    }
+}
+
+// {"size": [h, w], "counts": string | array of integers, ...} at c->pos. On success *out holds a checked mask (malloc'd counts).
+static int map_jseg(map_jp *c, const map_dets *d, rle_t *out)
+{
+    size_t sstart, counts_off = 0;
+    int have_size = 0, have_counts = 0, counts_str = 0, ret = -1;
+    uint32_t h = 0, w = 0;
+    char *cstr = 0;
+    size_t clen = 0, cn = 0, ccap = 0;
+    uint32_t *cl = 0;
+    const char *why = 0;
+    memset(out, 0, sizeof *out);
+    map_jws(c);
+    if (c->pos >= c->len) return map_jerr(c, c->len, "segmentation is missing");
+    sstart = c->pos;
+    if (c->buf[c->pos] == '[') return map_jerr(c, c->pos, "segmentation must be an object {\"size\", \"counts\"}: a list of polygons is not supported as a detection");
+    if (c->buf[c->pos] != '{') return map_jerr(c, c->pos, "segmentation must be an object {\"size\", \"counts\"}");
+    ++c->pos;
+    map_jws(c);
+    if (c->pos < c->len && c->buf[c->pos] == '}') ++c->pos;
+    else {
+        for (;;) {
+            char key[16];
+            size_t klen = 0, kstart;
+            int which = -1;
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] != '"') MAP_JFAIL(c, c->pos, "expected a string key");
+            kstart = c->pos;
+            if (map_jstring(c, key, sizeof key, &klen)) goto out;
+            if (klen == 4 && memcmp(key, "size", 4) == 0) which = 0;
+            else if (klen == 6 && memcmp(key, "counts", 6) == 0) which = 1;
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] != ':') MAP_JFAIL(c, c->pos, "expected ':' after a key");
+            ++c->pos;
+            if (which == 0) {
+                if (have_size) MAP_JFAIL(c, kstart, "repeated key \"size\"");
+                have_size = 1;
+                if (map_jsize(c, &h, &w)) goto out;
+            } else if (which == 1) {
+                if (have_counts) MAP_JFAIL(c, kstart, "repeated key \"counts\"");
+                have_counts = 1;
+                map_jws(c);
+                if (c->pos >= c->len) MAP_JFAIL(c, c->len, "counts is missing");
+                counts_off = c->pos;
+                if (c->buf[c->pos] == '"') {
+                    size_t save = c->pos;
+                    counts_str = 1;
+                    if (map_jstring(c, 0, 0, &clen)) goto out;
+                    cstr = malloc(clen + 1);
+                    if (!cstr) MAP_JFAIL(c, save, "out of memory");
+                    c->pos = save;
+                    if (map_jstring(c, cstr, clen, &clen)) goto out;
+                } else if (c->buf[c->pos] == '[') {
+                    ++c->pos;
+                    map_jws(c);
+                    if (c->pos < c->len && c->buf[c->pos] == ']') ++c->pos;
+                    else {
+                        for (;;) {
+                            double v = 0;
+                            size_t estart;
+                            map_jws(c);
+                            estart = c->pos;
+                            if (map_jint_in(c, "counts element", 0, 4294967296.0, &v)) goto out;
+                            if (cn >= map_limit_runs || d->pool_n > map_limit_runs - cn - 1) MAP_JFAIL(c, estart, "run pool over the limit of %zu counts", map_limit_runs);
+                            if (cn == ccap) {
+                                size_t nc = ccap ? ccap * 2 : 64;
+                                uint32_t *nx = realloc(cl, nc * sizeof *cl);
+                                if (!nx) MAP_JFAIL(c, estart, "out of memory");
+                                cl = nx;
+                                ccap = nc;
+                            }
+                            cl[cn++] = (uint32_t)v;
+                            map_jws(c);
+                            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated counts");
+                            if (c->buf[c->pos] == ',') {
+                                ++c->pos;
+                                continue;
+                            }
+                            if (c->buf[c->pos] == ']') {
+                                ++c->pos;
+                                break;
+                            }
+                            MAP_JFAIL(c, c->pos, "expected ',' or ']' in counts");
+                        }
+                    }
+                } else MAP_JFAIL(c, c->pos, "counts must be a string or an array of integers");
+            } else {
+                if (map_jskip(c, 3)) goto out;
+            }
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] == ',') {
+                ++c->pos;
+                continue;
+            }
+            if (c->buf[c->pos] == '}') {
+                ++c->pos;
+                break;
+            }
+            MAP_JFAIL(c, c->pos, "expected ',' or '}'");
+        }
+    }
+    if (!have_size) MAP_JFAIL(c, sstart, "segmentation lacks the key \"size\"");
+    if (!have_counts) MAP_JFAIL(c, sstart, "segmentation lacks the key \"counts\"");
+    if (counts_str) {
+        size_t off = 0;
+        if (rle_from_string(out, cstr, clen, h, w, &off, &why)) MAP_JFAIL(c, map_jstr_src(c, counts_off, off), "counts string: %s", why ? why : "invalid");
+    } else {
+        out->h = h;
+        out->w = w;
+        out->m = cn;
+        out->cnts = cl;
+        cl = 0;
+    }
+    if (rle_check(out, &why)) MAP_JFAIL(c, counts_off, "counts: %s", why ? why : "not a valid mask");
+    if (out->m > map_limit_runs || d->pool_n > map_limit_runs - out->m) MAP_JFAIL(c, counts_off, "run pool over the limit of %zu counts", map_limit_runs);
+    ret = 0;
+out:
+    free(cstr);
+    free(cl);
+    if (ret) rle_free(out);
+    return ret;
+}
+
+static int map_dets_push_segm(map_dets *d, int img, int cat, const double box[4], double score, const rle_t *mask, double area)
+{
+    if (d->n == d->cap) {
+        size_t nc = d->cap ? (size_t)d->cap * 2 : 64;
+        void *q;
+        if (!(q = realloc(d->img, nc * sizeof *d->img))) return -1;
+        d->img = q;
+        if (!(q = realloc(d->cat, nc * sizeof *d->cat))) return -1;
+        d->cat = q;
+        if (!(q = realloc(d->box, nc * 4 * sizeof *d->box))) return -1;
+        d->box = q;
+        if (!(q = realloc(d->score, nc * sizeof *d->score))) return -1;
+        d->score = q;
+        if (!(q = realloc(d->off, (nc + 1) * sizeof *d->off))) return -1;
+        d->off = q;
+        if (!(q = realloc(d->mh, nc * sizeof *d->mh))) return -1;
+        d->mh = q;
+        if (!(q = realloc(d->mw, nc * sizeof *d->mw))) return -1;
+        d->mw = q;
+        if (!(q = realloc(d->mbb, nc * 4 * sizeof *d->mbb))) return -1;
+        d->mbb = q;
+        if (!(q = realloc(d->area, nc * sizeof *d->area))) return -1;
+        d->area = q;
+        if (!(q = realloc(d->flags, nc * sizeof *d->flags))) return -1;
+        d->flags = q;
+        if (d->cap == 0) d->off[0] = 0;
+        d->cap = (int)nc;
+    }
+    if (mask && map_pool_append(&d->pool, &d->pool_n, &d->pool_cap, mask->cnts, mask->m)) return -1;
+    d->img[d->n] = img;
+    d->cat[d->n] = cat;
+    memcpy(d->box + (size_t)4 * d->n, box, 4 * sizeof(double));
+    d->score[d->n] = score;
+    d->off[d->n + 1] = d->pool_n;
+    d->mh[d->n] = mask ? mask->h : 0;
+    d->mw[d->n] = mask ? mask->w : 0;
+    if (mask) rle_bbox(mask->h, mask->cnts, mask->m, d->mbb + (size_t)4 * d->n);
+    else memset(d->mbb + (size_t)4 * d->n, 0, 4 * sizeof(double));
+    d->area[d->n] = area;
+    d->flags[d->n] = (unsigned char)(mask ? MAP_DET_MASK : 0);
+    ++d->n;
+    return 0;
+}
+
+// One detection object at c->pos (a '{') for MAP_SEGM.
+static int map_jdet_segm(map_jp *c, map_dets *d)
+{
+    static const char *const keys[5] = {"image_id", "category_id", "bbox", "score", "segmentation"};
+    size_t ostart = c->pos;
+    int seen = 0, img = 0, cat = 0, k, nbox = -1, have_seg = 0, ret = -1;
+    double box[4] = {0, 0, 0, 0}, score = 0, area;
+    rle_t seg;
+    memset(&seg, 0, sizeof seg);
+    if (d->n >= map_limit_dets) return map_jerr(c, ostart, "more than %d detections", map_limit_dets);
+    ++c->pos;
+    map_jws(c);
+    if (c->pos < c->len && c->buf[c->pos] == '}') ++c->pos;
+    else {
+        for (;;) {
+            char key[16];
+            size_t klen = 0, kstart;
+            int which = -1;
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] != '"') MAP_JFAIL(c, c->pos, "expected a string key");
+            kstart = c->pos;
+            if (map_jstring(c, key, sizeof key, &klen)) goto out;
+            for (k = 0; k < 5; ++k) {
+                if (klen == strlen(keys[k]) && memcmp(key, keys[k], klen) == 0) which = k;
+            }
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] != ':') MAP_JFAIL(c, c->pos, "expected ':' after a key");
+            ++c->pos;
+            if (which >= 0) {
+                if (seen & (1 << which)) MAP_JFAIL(c, kstart, "repeated key \"%s\"", keys[which]);
+                seen |= 1 << which;
+            }
+            if (which == 0) {
+                if (map_jint(c, "image_id", &img)) goto out;
+            } else if (which == 1) {
+                if (map_jint(c, "category_id", &cat)) goto out;
+            } else if (which == 3) {
+                if (map_jdouble(c, "score", &score)) goto out;
+            } else if (which == 2) {
+                if (map_jbbox_opt(c, box, &nbox)) goto out;
+            } else if (which == 4) {
+                if (map_jseg(c, d, &seg)) goto out;
+                have_seg = 1;
+            } else {
+                if (map_jskip(c, 2)) goto out;
+            }
+            map_jws(c);
+            if (c->pos >= c->len) MAP_JFAIL(c, c->len, "unterminated object");
+            if (c->buf[c->pos] == ',') {
+                ++c->pos;
+                continue;
+            }
+            if (c->buf[c->pos] == '}') {
+                ++c->pos;
+                break;
+            }
+            MAP_JFAIL(c, c->pos, "expected ',' or '}'");
+        }
+    }
+    for (k = 0; k < 4; ++k) {
+        if (k == 2) continue;   // bbox: optional here, required in box mode
+        if (!(seen & (1 << k))) MAP_JFAIL(c, ostart, "missing key \"%s\"", keys[k]);
+    }
+    // pycocotools' loadRes looks at the first detection only: with a bbox that is not [] it is box mode, else mask mode
+    if (d->n == 0) {
+        if (nbox == 4) d->box_mode = 1;
+        else if (have_seg) d->box_mode = 0;
+        else MAP_JFAIL(c, ostart, "the first detection has neither a bbox of 4 numbers (box mode) nor a segmentation (mask mode)");
+    }
+    if (d->box_mode) {
+        if (nbox != 4) MAP_JFAIL(c, ostart, "missing key \"bbox\" with 4 numbers (box mode: the first detection has a bbox)");
+        area = box[2] * box[3];
+    } else {
+        if (!have_seg) MAP_JFAIL(c, ostart, "missing key \"segmentation\" (mask mode: the first detection has no bbox of 4 numbers)");
+        area = (double)rle_area(seg.cnts, seg.m);
+    }
+    if (nbox != 4) memset(box, 0, sizeof box);
+    if (map_dets_push_segm(d, img, cat, box, score, have_seg ? &seg : 0, area)) MAP_JFAIL(c, ostart, "out of memory or over the run limit");
+    ret = 0;
+out:
+    rle_free(&seg);
+    return ret;
+}
+
 int map_dets_parse(const char *name, const char *buf, size_t len, map_dets **out, char *err, size_t errlen)
+{
+    return map_dets_parse_ex(name, buf, len, MAP_BBOX, out, err, errlen);
+}
+
+int map_dets_parse_ex(const char *name, const char *buf, size_t len, int iou_type, map_dets **out, char *err, size_t errlen)
 {
     map_jp c;
     map_dets *d;
     *out = 0;
+    if (iou_type != MAP_BBOX && iou_type != MAP_SEGM) return map_fail(err, errlen, name, 0, 0, "iou_type %d is not supported", iou_type);
     c.buf = buf;
     c.name = name;
     c.len = len;
@@ -925,6 +1675,7 @@ int map_dets_parse(const char *name, const char *buf, size_t len, map_dets **out
     c.errlen = errlen;
     d = calloc(1, sizeof *d);
     if (!d) return map_fail(err, errlen, name, 0, 0, "out of memory");
+    d->iou_type = iou_type;
     map_jws(&c);
     if (c.pos >= len) {
         map_jerr(&c, len, "empty input, expected '['");
@@ -948,7 +1699,7 @@ int map_dets_parse(const char *name, const char *buf, size_t len, map_dets **out
                 map_jerr(&c, c.pos, "an array element must be an object");
                 goto bad;
             }
-            if (map_jdet(&c, d)) goto bad;
+            if (iou_type == MAP_SEGM ? map_jdet_segm(&c, d) : map_jdet(&c, d)) goto bad;
             map_jws(&c);
             if (c.pos >= len) {
                 map_jerr(&c, len, "unterminated array");
@@ -980,12 +1731,17 @@ bad:
 
 int map_dets_read(const char *path, map_dets **out, char *err, size_t errlen)
 {
+    return map_dets_read_ex(path, MAP_BBOX, out, err, errlen);
+}
+
+int map_dets_read_ex(const char *path, int iou_type, map_dets **out, char *err, size_t errlen)
+{
     char *buf;
     size_t len;
     int rc;
     *out = 0;
     if (map_read_file(path, &buf, &len, err, errlen)) return -1;
-    rc = map_dets_parse(path, buf, len, out, err, errlen);
+    rc = map_dets_parse_ex(path, buf, len, iou_type, out, err, errlen);
     free(buf);
     return rc;
 }
@@ -1083,6 +1839,12 @@ typedef struct {
     unsigned char *gign;
     uint16_t *gtm, *dmask, *digmask;
     long long *npig;         // [A]
+    // MAP_SEGM, box mode: the rectangle of a detection that has no mask
+    int *bmap;               // [ND] index into boff and bbb, -1 for a detection with a mask (or a dropped one)
+    size_t *boff;            // [nb + 1] the rectangle's counts are bpool[boff[i] .. boff[i+1])
+    double *bbb;             // [nb][4] bounding boxes of the rectangles
+    uint32_t *bpool;
+    size_t bpool_n, bpool_cap, nb, bcap;
 } map_ws;
 
 static void map_ws_free(map_ws *w)
@@ -1114,12 +1876,17 @@ static void map_ws_free(map_ws *w)
     free(w->dmask);
     free(w->digmask);
     free(w->npig);
+    free(w->bmap);
+    free(w->boff);
+    free(w->bbb);
+    free(w->bpool);
 }
 
 int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_result *r, char *err, size_t errlen)
 {
     map_ws w;
     int T, R, K, A, M, maxdet, ND, NG, NI, kept = 0;
+    const int segm = p->iou_type == MAP_SEGM;
     size_t np, nr, i, maxd = 0, maxg = 0, maxgroups = 0, iou_cap = 0;
     int k, a, m, t, ri;
     int ret = -1;
@@ -1127,7 +1894,7 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
     memset(r, 0, sizeof *r);
     memset(&w, 0, sizeof w);
     for (i = 0; i < 12; ++i) r->stats[i] = -1;
-    if (p->iou_type != MAP_BBOX) return map_fail(err, errlen, "map", 0, 0, "iou_type %d is not supported", p->iou_type);
+    if (p->iou_type != MAP_BBOX && p->iou_type != MAP_SEGM) return map_fail(err, errlen, "map", 0, 0, "iou_type %d is not supported", p->iou_type);
     if (p->n_iou < 1 || p->n_iou > 16) return map_fail(err, errlen, "map", 0, 0, "n_iou %d is outside 1..16", p->n_iou);
     if (p->n_rec < 1 || p->n_rec > 128) return map_fail(err, errlen, "map", 0, 0, "n_rec %d is outside 1..128", p->n_rec);
     if (p->n_max < 1 || p->n_max > 8) return map_fail(err, errlen, "map", 0, 0, "n_max %d is outside 1..8", p->n_max);
@@ -1135,6 +1902,12 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
     for (m = 0; m < p->n_max; ++m) {
         if (p->max_dets[m] < 0) return map_fail(err, errlen, "map", 0, 0, "max_dets[%d] is negative", m);
         if (m > 0 && p->max_dets[m] < p->max_dets[m - 1]) return map_fail(err, errlen, "map", 0, 0, "max_dets must be ascending");
+    }
+    if (segm) {
+        if (g->version != 2) return map_fail(err, errlen, "map", 0, 0, "MAPGT version 1 carries no masks: write version 2 with tools/coco2tsv.py --segm");
+        if (d->iou_type != MAP_SEGM) return map_fail(err, errlen, "map", 0, 0, "the detections were not read for iou_type segm (read them with map_dets_read_ex)");
+    } else if (d->iou_type == MAP_SEGM) {
+        return map_fail(err, errlen, "map", 0, 0, "the detections were read for iou_type segm: evaluate them with iou_type segm");
     }
     T = p->n_iou;
     R = p->n_rec;
@@ -1164,6 +1937,10 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
     w.gk = malloc(((size_t)K + 1) * sizeof(int));
     w.dk = malloc(((size_t)K + 1) * sizeof(int));
     w.npig = malloc(((size_t)A + 1) * sizeof(long long));
+    if (segm && d->box_mode) {
+        w.bmap = malloc(((size_t)ND + 1) * sizeof(int));
+        if (!w.bmap) goto fail;
+    }
     if (!r->precision || !r->recall || !w.dimg || !w.dcat || !w.didx || !w.gidx || !w.tmp || !w.gk || !w.dk || !w.npig) goto fail;
     for (i = 0; i < np; ++i) r->precision[i] = -1;
     for (i = 0; i < nr; ++i) r->recall[i] = -1;
@@ -1178,8 +1955,57 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
         }
         w.dimg[i] = ii;
         w.dcat[i] = map_find_id(g->cat_id, K, d->cat[i]);
+        if (w.bmap) w.bmap[i] = -1;
         if (w.dcat[i] < 0) ++r->n_dropped;
         else w.didx[kept++] = (int)i;
+        if (segm && w.dcat[i] >= 0) {
+            // a mask must have the size of its image; in box mode a detection without a mask is the rectangle of its bbox
+            uint32_t ih = g->img_h[ii], iw = g->img_w[ii];
+            if (d->flags[i] & MAP_DET_MASK) {
+                if (d->mh[i] != ih || d->mw[i] != iw) {
+                    map_fail(err, errlen, "map", 0, 0, "detection %zu (0-based): mask size %ux%u differs from image %d's %ux%u", i, (unsigned)d->mh[i],
+                             (unsigned)d->mw[i], d->img[i], (unsigned)ih, (unsigned)iw);
+                    msg = 0;
+                    goto fail;
+                }
+            } else {
+                rle_t rr;
+                const char *why = 0;
+                if (rle_from_bbox(&rr, d->box + 4 * i, ih, iw, &why)) {
+                    map_fail(err, errlen, "map", 0, 0, "detection %zu (0-based): the rectangle of its bbox: %s", i, why ? why : "cannot be rasterised");
+                    msg = 0;
+                    goto fail;
+                }
+                if (w.nb + 1 >= w.bcap) {
+                    size_t nc = w.bcap ? w.bcap * 2 : 64;
+                    size_t *no = realloc(w.boff, (nc + 1) * sizeof *no);
+                    double *nbb;
+                    if (!no) {
+                        rle_free(&rr);
+                        goto fail;
+                    }
+                    w.boff = no;
+                    nbb = realloc(w.bbb, nc * 4 * sizeof *nbb);
+                    if (!nbb) {
+                        rle_free(&rr);
+                        goto fail;
+                    }
+                    w.bbb = nbb;
+                    w.bcap = nc;
+                }
+                if (w.nb == 0) w.boff[0] = 0;
+                if (map_pool_append(&w.bpool, &w.bpool_n, &w.bpool_cap, rr.cnts, rr.m)) {
+                    rle_free(&rr);
+                    map_fail(err, errlen, "map", 0, 0, "detection %zu (0-based): too many counts in the rectangles of the boxes (over %zu)", i, map_limit_runs);
+                    msg = 0;
+                    goto fail;
+                }
+                w.boff[w.nb + 1] = w.bpool_n;
+                rle_bbox(ih, rr.cnts, rr.m, w.bbb + 4 * w.nb);
+                w.bmap[i] = (int)w.nb++;
+                rle_free(&rr);
+            }
+        }
     }
     // ---- stable sort by (category, image): the file order is kept within a group
     {
@@ -1251,11 +2077,44 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
             // IoU of each kept detection with each ground truth, the ground truths in file order
             if (ng && (size_t)nd > ((size_t)-1) / (size_t)ng / sizeof(double)) goto fail;
             if (map_grow((void **)&w.iou, &iou_cap, (size_t)nd * (size_t)ng, sizeof(double))) goto fail;
-            for (q = 0; q < nd; ++q) {
-                const double *D = d->box + (size_t)4 * w.kd[q];
-                for (j = 0; j < ng; ++j) {
-                    int ai = w.gidx[g0 + j];
-                    w.iou[(size_t)q * ng + j] = map_bb_iou(D, g->a_box + (size_t)4 * ai, g->a_crowd[ai]);
+            if (segm) {
+                // masks: the walk over the runs of the two masks, after the test of their bounding boxes (rle_iou_bb)
+                uint32_t ih = g->img_h[img], iw = g->img_w[img];
+                for (q = 0; q < nd; ++q) {
+                    int di = w.kd[q];
+                    rle_t dr;
+                    const double *dbb;
+                    if (d->flags[di] & MAP_DET_MASK) {
+                        dr.h = d->mh[di];
+                        dr.w = d->mw[di];
+                        dr.m = d->off[di + 1] - d->off[di];
+                        dr.cnts = d->pool + d->off[di];
+                        dbb = d->mbb + (size_t)4 * di;
+                    } else {
+                        int bi = w.bmap[di];
+                        dr.h = ih;
+                        dr.w = iw;
+                        dr.m = w.boff[bi + 1] - w.boff[bi];
+                        dr.cnts = w.bpool + w.boff[bi];
+                        dbb = w.bbb + (size_t)4 * bi;
+                    }
+                    for (j = 0; j < ng; ++j) {
+                        int ai = w.gidx[g0 + j];
+                        rle_t gr;
+                        gr.h = ih;
+                        gr.w = iw;
+                        gr.m = g->a_off[ai + 1] - g->a_off[ai];
+                        gr.cnts = g->pool + g->a_off[ai];
+                        w.iou[(size_t)q * ng + j] = rle_iou_bb(&dr, dbb, &gr, g->a_mbb + (size_t)4 * ai, g->a_crowd[ai]);
+                    }
+                }
+            } else {
+                for (q = 0; q < nd; ++q) {
+                    const double *D = d->box + (size_t)4 * w.kd[q];
+                    for (j = 0; j < ng; ++j) {
+                        int ai = w.gidx[g0 + j];
+                        w.iou[(size_t)q * ng + j] = map_bb_iou(D, g->a_box + (size_t)4 * ai, g->a_crowd[ai]);
+                    }
                 }
             }
             w.gstart[ngroups] = (int)npos;
@@ -1307,7 +2166,7 @@ int map_evaluate(const map_gt *g, const map_dets *d, const map_params *p, map_re
                 // an unmatched detection outside the area range is ignored (cocoeval.py:298)
                 for (q = 0; q < nd; ++q) {
                     const double *D = d->box + (size_t)4 * w.kd[q];
-                    double ar = D[2] * D[3];
+                    double ar = segm ? d->area[w.kd[q]] : D[2] * D[3];   // mask mode: the pixels of the mask; box mode: the bbox
                     if (ar < lo || ar > hi) w.digmask[q] = (uint16_t)(w.digmask[q] | (~w.dmask[q] & ((1u << T) - 1)));
                     w.dm[(size_t)a * maxd + npos + q] = w.dmask[q];
                     w.dig[(size_t)a * maxd + npos + q] = w.digmask[q];
@@ -1455,13 +2314,19 @@ void map_print_summary(FILE *out, const map_params *p, const double stats[12])
 // ================================================================== run and helpers
 int map_run(const map_gt *g, const char *dets_path, int raw, FILE *out, char *err, size_t errlen)
 {
+    return map_run_ex(g, dets_path, MAP_BBOX, raw, out, err, errlen);
+}
+
+int map_run_ex(const map_gt *g, const char *dets_path, int iou_type, int raw, FILE *out, char *err, size_t errlen)
+{
     map_dets *d = 0;
     map_params p;
     map_result r;
     char e2[480];
     int i;
-    if (map_dets_read(dets_path, &d, err, errlen)) return -1;
+    if (map_dets_read_ex(dets_path, iou_type, &d, err, errlen)) return -1;
     map_params_default(&p);
+    p.iou_type = iou_type;
     if (map_evaluate(g, d, &p, &r, e2, sizeof e2)) {
         map_dets_free(d);
         return map_fail(err, errlen, dets_path, 0, 0, "%s", e2);

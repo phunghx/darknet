@@ -1,0 +1,70 @@
+# written by tools/gen_segm_golden.py --write: do not edit
+set	masks_small
+set	jitter
+set	bounds
+set	boundsbox
+set	ties
+set	maxdets
+set	crowds
+set	nogt
+set	emptydets
+set	catnogt
+set	polygons
+set	boxmode
+set	jsonstyle
+set	emptymask
+tool	tools/gen_segm_golden.py	83ddeb31b0eee21e
+tool	tools/coco2tsv.py	d6a300441a75747c
+tool	tools/gen_map_golden.py	1ef2c90d32681758
+file	tests/golden/rle_iou.txt	12362	0bb73aa5d05a43fa
+file	tests/golden/rle_mask.txt	14126	78fb92a0144b3060
+file	tests/golden/rle_merge.txt	48834	942b85edd549a3a3
+file	tests/golden/rle_poly.txt	238381	a73510404be99e1f
+file	tests/golden/rle_string.txt	5982	2b1d0a9740594243
+file	tests/golden/segm_bounds.exp	6350	063705d3d03f2dcd
+file	tests/golden/segm_bounds.json	11659	131f0714c25f7ae7
+file	tests/golden/segm_bounds.tsv	2483	36a03ab126731327
+file	tests/golden/segm_boundsbox.exp	6350	063705d3d03f2dcd
+file	tests/golden/segm_boundsbox.json	11223	ad229624fa68158e
+file	tests/golden/segm_boundsbox.tsv	2499	a6a0490ad0e4c426
+file	tests/golden/segm_boxmode.exp	9039	c309536d89d6af2a
+file	tests/golden/segm_boxmode.json	11229	5e1456cecee8fb23
+file	tests/golden/segm_boxmode.tsv	9908	b497aee42f9f02e6
+file	tests/golden/segm_catnogt.exp	15462	858556eca164feff
+file	tests/golden/segm_catnogt.json	3399	c98949b1935f9590
+file	tests/golden/segm_catnogt.tsv	2876	d029decceea8e42a
+file	tests/golden/segm_crowds.exp	11794	a4a619d208f5d95a
+file	tests/golden/segm_crowds.json	36553	72cf4683b677ff1e
+file	tests/golden/segm_crowds.tsv	25249	81af34ba21b19f5b
+file	tests/golden/segm_emptydets.exp	8803	30a625c2249c1755
+file	tests/golden/segm_emptydets.json	4	957bcb65661cdaa7
+file	tests/golden/segm_emptydets.tsv	6654	f09630686d8faa9d
+file	tests/golden/segm_emptymask.exp	7531	61b252eb0695ee41
+file	tests/golden/segm_emptymask.json	6831	d9e472edf3199900
+file	tests/golden/segm_emptymask.tsv	8900	3c5c4a222f158ca8
+file	tests/golden/segm_jitter.exp	23497	1ad37f009ddeb536
+file	tests/golden/segm_jitter.json	91896	c3fac41190eefd9d
+file	tests/golden/segm_jitter.tsv	117238	7a651ddbc9424985
+file	tests/golden/segm_jitter_bbox.exp	23508	fa4c918d4743fbab
+file	tests/golden/segm_jitter_bbox.json	59141	6317e6a422f75d8a
+file	tests/golden/segm_jitter_v1.tsv	21009	39cf582aca461b2c
+file	tests/golden/segm_jsonstyle.exp	10992	cad468ca5099cdc3
+file	tests/golden/segm_jsonstyle.json	11125	4f36c179da8aaabf
+file	tests/golden/segm_jsonstyle.tsv	7373	3722f9eb809acf10
+file	tests/golden/segm_masks_small.exp	14510	fcce8cd11ee13ed1
+file	tests/golden/segm_masks_small.json	16308	994ab224579adf8a
+file	tests/golden/segm_masks_small.tsv	32617	2831c12ab8b5c316
+file	tests/golden/segm_maxdets.exp	7225	b8c4f9e9cd55bc85
+file	tests/golden/segm_maxdets.json	121546	276838a1040377a7
+file	tests/golden/segm_maxdets.tsv	12985	5e8511ff7e3d97a7
+file	tests/golden/segm_nogt.exp	9054	71d4260a3d28241b
+file	tests/golden/segm_nogt.json	3356	27ad70fc9e0390d4
+file	tests/golden/segm_nogt.tsv	102	14c0343ee85ec876
+file	tests/golden/segm_polygons.exp	10605	44c528277387fb70
+file	tests/golden/segm_polygons.json	12371	9c819c0c2dc5b438
+file	tests/golden/segm_polygons.tsv	15662	f00119fd003fc0de
+file	tests/golden/segm_roundtrip.json	1739	ab5e57ac77ceba8d
+file	tests/golden/segm_roundtrip.tsv	336	d4051acfe08d37e4
+file	tests/golden/segm_ties.exp	11932	4771b0fc984dc3aa
+file	tests/golden/segm_ties.json	61908	6fcbc1011fb4ee9a
+file	tests/golden/segm_ties.tsv	30102	c1ac7974943dac55

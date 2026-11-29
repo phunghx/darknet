@@ -590,8 +590,16 @@ typedef struct{
 } data;
 
 typedef enum {
-    CLASSIFICATION_DATA, DETECTION_DATA, CAPTCHA_DATA, REGION_DATA, IMAGE_DATA, COMPARE_DATA, WRITING_DATA, SWAG_DATA, TAG_DATA, OLD_CLASSIFICATION_DATA, STUDY_DATA, DET_DATA, SUPER_DATA, LETTERBOX_DATA, REGRESSION_DATA, SEGMENTATION_DATA, INSTANCE_DATA, ISEG_DATA
+    CLASSIFICATION_DATA, DETECTION_DATA, CAPTCHA_DATA, REGION_DATA, IMAGE_DATA, COMPARE_DATA, WRITING_DATA, SWAG_DATA, TAG_DATA, OLD_CLASSIFICATION_DATA, STUDY_DATA, DET_DATA, SUPER_DATA, LETTERBOX_DATA, REGRESSION_DATA, SEGMENTATION_DATA, INSTANCE_DATA, ISEG_DATA, AYOLO_DATA
 } data_type;
+
+// AYOLO_DATA (src/ayolo_data.c, .planmcp/spec-m2d1-train-data.md): COCO training samples with letterbox, mosaic, random
+// affine, flip and HSV from a packed label file. The table is opaque and shared read-only by the loader threads.
+typedef struct ayolo_params {
+    float mosaic, scale, translate, flip_lr, hsv_h, hsv_s, hsv_v, area_thr;
+} ayolo_params;
+struct ayolo_labels;
+ayolo_params ayolo_params_default(void);
 
 typedef struct load_args{
     int threads;
@@ -624,6 +632,13 @@ typedef struct load_args{
     image *resized;
     data_type type;
     tree *hierarchy;
+    struct ayolo_labels *ay_labels;   // AYOLO_DATA: the packed labels of the list
+    ayolo_params ay;                  // the augmentation
+    unsigned long long ay_seed;       // sample j of a batch uses the state ayolo_state(ay_seed, ay_first + j)
+    int ay_first;                     // the index of the batch's first sample (0 for a fresh args); load_threads adds each chunk's offset.
+                                      // The samples are a pure function of (ay_seed, index): a driver varies ay_first (batch * n) or ay_seed per call
+    int ay_plane;                     // the rows of y carry the instance plane
+    int ay_plane_first;               // the plane block comes before the box block
 } load_args;
 
 typedef struct{

@@ -1,6 +1,11 @@
 #include "darknet.h"
 #include "map.h"
 #include "proto_layer.h"
+#include "ayolo_data.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <sys/stat.h>
 
 static int coco_ids[] = {1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,27,28,31,32,33,34,35,36,37,38,39,40,41,42,43,44,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,67,70,72,73,74,75,76,77,78,79,80,81,82,84,85,86,87,88,89,90};
 
@@ -671,6 +676,170 @@ static void mapjson_command(int argc, char **argv)
     exit(0);
 }
 
+// darknet detector sample <data cfg> <net cfg> <n> <out dir> [-seed S]   (spec D25)
+//
+// Writes n augmented training samples of the train list of the data cfg as <out dir>/sample_%04d.png (W x H of the net): the image, the instance plane
+// of row j blended .5 * pixel + .5 * colour_j (value j + 1; one plane pixel is 4 x 4 net pixels), then each row's box drawn with draw_bbox (width 2).
+// The colour of row j is get_color(c, j % 12, 12). Data keys: train (the list), packed (the .ayl), classes and the augmentation keys of ayolo_params.
+// The net: the last layer must be a [detect] (its max_boxes rows), a plane iff the net has a [proto] layer. Sample k uses ayolo_state(seed, k) (seed from
+// -seed, default 1, a non-negative decimal) and p0 = below(state, m). Stdout: `sample K NAME mosaic=M rows=R objects=A outside=B filtered=C cut=D`, then
+// per row `  J CLASS X Y W H`, at the end `wrote N samples to DIR`. Exit 0; 1 on a refusal (`sample: <message>` on stderr; a refusal found before the first
+// sample leaves stdout empty); 2 with a usage message. Every file is probed with fopen first (file_error and load_image_stb exit with status 0).
+// (An argument deleted by main's -i / -nogpu parsing and by find_char_arg leaves a NULL in argv: the positionals are the non-NULL ones.)
+static void sample_refuse(const char *fmt, ...)
+{
+    va_list ap;
+    fflush(stdout);
+    fputs("sample: ", stderr);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    exit(1);
+}
+
+static int sample_can_open(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+static void sample_command(int argc, char **argv)
+{
+    char *pos[8];
+    int npos = 0, i, n, k, W, H, wp = 0, hp = 0, max, has_plane = 0, m, ni, nc, no, segm, data_classes, net_classes;
+    char *seed_s = find_char_arg(argc, argv, "-seed", 0), *end;
+    unsigned long long seed = 1;
+    char *datacfg, *netcfg, *outdir, *train, *packed, *classes_s;
+    list *options;
+    network *net;
+    layer last;
+    ayolo_labels *L = 0;
+    ayolo_params P;
+    char err[512];
+    list *plist;
+    char **paths;
+    struct stat sb;
+    ayolo_source src;
+    ayolo_paths store;
+    float *plane = 0, *rows = 0;
+    image im;
+    for(i = 3; i < argc; ++i){
+        if(!argv[i]) continue;
+        if(npos < 8) pos[npos] = argv[i];
+        ++npos;
+    }
+    if(npos != 4){
+        fprintf(stderr, "usage: %s detector sample <data cfg> <net cfg> <n> <out dir> [-seed S]\n", argv[0]);
+        exit(2);
+    }
+    datacfg = pos[0];
+    netcfg = pos[1];
+    outdir = pos[3];
+    n = 0;
+    {   // n: a decimal integer from 1 to 10000
+        char *s = pos[2];
+        long v;
+        errno = 0;
+        v = strtol(s, &end, 10);
+        if(!s[0] || *end || errno || v < 1 || v > 10000) sample_refuse("n must be 1 to 10000");
+        n = (int)v;
+    }
+    if(seed_s){   // a non-negative decimal integer
+        size_t len = strlen(seed_s);
+        size_t d;
+        if(len == 0 || len > 19) sample_refuse("-seed must be a non-negative integer");
+        for(d = 0; d < len; ++d) if(seed_s[d] < '0' || seed_s[d] > '9') sample_refuse("-seed must be a non-negative integer");
+        seed = strtoull(seed_s, 0, 10);
+    }
+    if(strlen(outdir) > 200) sample_refuse("%s: the name of the output directory is over 200 bytes", outdir);
+    if(stat(outdir, &sb) != 0 || !S_ISDIR(sb.st_mode)) sample_refuse("%s is not a directory", outdir);
+    if(!sample_can_open(datacfg)) sample_refuse("cannot open %s", datacfg);
+    options = read_data_cfg(datacfg);
+    train = option_find_str(options, "train", 0);
+    packed = option_find_str(options, "packed", 0);
+    classes_s = option_find_str(options, "classes", 0);
+    if(!train) sample_refuse("%s has no key train", datacfg);
+    if(!packed) sample_refuse("%s has no key packed", datacfg);
+    if(!classes_s) sample_refuse("%s has no key classes", datacfg);
+    data_classes = atoi(classes_s);
+    if(!sample_can_open(netcfg)) sample_refuse("cannot open %s", netcfg);
+    if(!sample_can_open(train)) sample_refuse("cannot open %s", train);
+    if(!sample_can_open(packed)) sample_refuse("cannot open %s", packed);
+    // everything that does not need the net comes first: parse_network_cfg prints its layer table to stderr
+    if(ayolo_labels_read(packed, &L, err, sizeof err)) sample_refuse("%s", err);
+    ayolo_labels_info(L, &ni, &nc, &no, &segm);
+    if(ayolo_params_read(options, &P, err, sizeof err)) sample_refuse("%s", err);
+    plist = get_paths(train);
+    paths = (char **)list_to_array(plist);
+    m = plist->size;
+    if(m <= 0) sample_refuse("the list %s holds no image", train);
+    for(i = 0; i < m; ++i){
+        const char *b = strrchr(paths[i], '/');
+        if(ayolo_labels_find(L, b ? b + 1 : paths[i]) < 0) sample_refuse("%s is not in the packed file", paths[i]);
+    }
+    net = parse_network_cfg(netcfg);
+    last = net->layers[net->n - 1];
+    if(last.type != DETECT) sample_refuse("the last layer is not a [detect] head");
+    max = last.max_boxes;
+    net_classes = last.classes;
+    W = net->w;
+    H = net->h;
+    for(i = 0; i < net->n; ++i) if(net->layers[i].type == PROTO) has_plane = 1;
+    if(data_classes != nc || data_classes != net_classes) sample_refuse("classes: data %d, packed file %d, net %d", data_classes, nc, net_classes);
+    if(has_plane && !segm) sample_refuse("the net has a plane, the packed file has no polygons");
+    if(P.mosaic > 0 && (W != H || (W & 1))) sample_refuse("mosaic needs a square net of even side, this one is %dx%d", W, H);
+    if(has_plane){
+        if(mask_plane_size(W, H, &wp, &hp)) sample_refuse("the net size %dx%d is not a multiple of 4, the plane needs it", W, H);
+    }
+    if(net->truths != 5*max + (has_plane ? wp*hp : 0)) sample_refuse("the net reads %d truth floats per image, a sample has %d", net->truths, 5*max + (has_plane ? wp*hp : 0));
+    ayolo_source_paths(&src, &store, L, paths, m);
+    im = make_image(W, H, 3);
+    rows = calloc((size_t)(max > 0 ? 5*max : 1), sizeof(float));
+    if(has_plane) plane = calloc((size_t)wp*hp, sizeof(float));
+    for(k = 0; k < n; ++k){
+        uint64_t st = ayolo_state(seed, (uint64_t)k);
+        int p0 = ayolo_below(&st, m), j;
+        ayolo_stats stats;
+        const char *name = paths[p0], *b;
+        char out[512];
+        b = strrchr(name, '/');
+        if(ayolo_sample(L, &src, p0, W, H, &P, &st, max, im.data, rows, plane, &stats, err, sizeof err)) sample_refuse("%s", err);
+        if(plane){   // the plane pixels of row j: .5 * pixel + .5 * colour_j
+            int px, py, c;
+            for(py = 0; py < H; ++py){
+                for(px = 0; px < W; ++px){
+                    int v = (int)plane[(py/4)*wp + px/4];
+                    if(v < 1 || v > stats.kept) continue;
+                    for(c = 0; c < 3; ++c){
+                        float *d = im.data + ((size_t)c*H + py)*W + px;
+                        *d = .5f*(*d) + .5f*get_color(c, (v - 1) % 12, 12);
+                    }
+                }
+            }
+        }
+        for(j = 0; j < stats.kept; ++j){
+            box bb;
+            bb.x = rows[5*j];
+            bb.y = rows[5*j + 1];
+            bb.w = rows[5*j + 2];
+            bb.h = rows[5*j + 3];
+            draw_bbox(im, bb, 2, get_color(0, j % 12, 12), get_color(1, j % 12, 12), get_color(2, j % 12, 12));
+        }
+        snprintf(out, sizeof out, "%s/sample_%04d", outdir, k);
+        save_image_options(im, out, PNG, 0);
+        strcat(out, ".png");
+        if(!sample_can_open(out)) sample_refuse("cannot write %s", out);
+        printf("sample %d %s mosaic=%d rows=%d objects=%d outside=%d filtered=%d cut=%d\n", k, b ? b + 1 : name, stats.mosaic, stats.kept, stats.objects, stats.outside, stats.filtered, stats.cut);
+        for(j = 0; j < stats.kept; ++j) printf("  %d %d %.6f %.6f %.6f %.6f\n", j, (int)rows[5*j + 4], rows[5*j], rows[5*j + 1], rows[5*j + 2], rows[5*j + 3]);
+        fflush(stdout);
+    }
+    printf("wrote %d samples to %s\n", n, outdir);
+    exit(0);
+}
+
 
 void validate_detector_recall(char *cfgfile, char *weightfile)
 {
@@ -981,6 +1150,7 @@ void run_detector(int argc, char **argv)
     int frame_skip = find_int_arg(argc, argv, "-s", 0);
     int avg = find_int_arg(argc, argv, "-avg", 3);
     if(argc > 2 && argv[2] && 0==strcmp(argv[2], "mapjson")) mapjson_command(argc, argv);
+    if(argc > 2 && argv[2] && 0==strcmp(argv[2], "sample")) sample_command(argc, argv);
     if(argc < 4){
         if(argc > 2 && argv[2] && 0==strcmp(argv[2], "map")){
             fprintf(stderr, "usage: %s %s map <data> <cfg> <weights> [-out name]\n", argv[0], argv[1]);

@@ -2,6 +2,7 @@
 #include "utils.h"
 #include "image.h"
 #include "cuda.h"
+#include "ayolo_data.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1115,6 +1116,8 @@ void *load_thread(void *ptr)
         *a.d = load_data_region(a.n, a.paths, a.m, a.w, a.h, a.num_boxes, a.classes, a.jitter, a.hue, a.saturation, a.exposure);
     } else if (a.type == DETECTION_DATA){
         *a.d = load_data_detection(a.n, a.paths, a.m, a.w, a.h, a.num_boxes, a.classes, a.jitter, a.hue, a.saturation, a.exposure);
+    } else if (a.type == AYOLO_DATA){
+        *a.d = load_data_ayolo(a);
     } else if (a.type == SWAG_DATA){
         *a.d = load_data_swag(a.paths, a.n, a.classes, a.jitter);
     } else if (a.type == COMPARE_DATA){
@@ -1148,12 +1151,14 @@ void *load_threads(void *ptr)
     if (args.threads == 0) args.threads = 1;
     data *out = args.d;
     int total = args.n;
+    int ay_base = args.ay_first;   // the index of the batch's first sample (AYOLO_DATA); each chunk adds its own offset
     free(ptr);
     data *buffers = calloc(args.threads, sizeof(data));
     pthread_t *threads = calloc(args.threads, sizeof(pthread_t));
     for(i = 0; i < args.threads; ++i){
         args.d = buffers + i;
         args.n = (i+1) * total/args.threads - i * total/args.threads;
+        args.ay_first = ay_base + i * total/args.threads;
         threads[i] = load_data_in_thread(args);
     }
     for(i = 0; i < args.threads; ++i){

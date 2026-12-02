@@ -2,6 +2,8 @@
 #include "map.h"
 #include "proto_layer.h"
 #include "ayolo_data.h"
+#include "ayolo_train.h"
+#include "option_list.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -841,6 +843,103 @@ static void sample_command(int argc, char **argv)
 }
 
 
+// The positional arguments from argv[first] on, at most max of them: the non-NULL ones (find_arg and find_char_arg leave NULLs).
+// Returns their number.
+static int positionals(int argc, char **argv, int first, char **pos, int max)
+{
+    int i, n = 0;
+    for(i = first; i < argc; ++i){
+        if(!argv[i]) continue;
+        if(n < max) pos[n] = argv[i];
+        ++n;
+    }
+    return n;
+}
+
+// darknet detector check <data cfg>: the pre-flight of a packed data cfg (M2d2 spec D22, ayolo_check). Exit 0, 1 or 2 (usage).
+static void check_command(int argc, char **argv)
+{
+    char *pos[2];
+    if(positionals(argc, argv, 3, pos, 2) != 1){
+        fprintf(stderr, "usage: %s detector check <data cfg>\n", argv[0]);
+        exit(2);
+    }
+    exit(ayolo_check(pos[0], stdout, stderr));
+}
+
+static void bench_number(const char *what, const char *s, long lo, long hi, long *v)
+{
+    if(ayt_parse_int(s, lo, hi, v)){
+        fprintf(stderr, "bench: %s must be an integer from %ld to %ld\n", what, lo, hi);
+        exit(1);
+    }
+}
+
+// darknet detector bench <data cfg> <net cfg> <steps> [-warmup W] [-loader T,T,...] [-epoch_images N] (M2d2 spec D27, ayolo_bench)
+static void bench_command(int argc, char **argv)
+{
+    char *warmup_s = find_char_arg(argc, argv, "-warmup", 0);
+    char *loader = find_char_arg(argc, argv, "-loader", 0);
+    char *epoch_s = find_char_arg(argc, argv, "-epoch_images", 0);
+    char *pos[4];
+    long steps = 0, warmup = 2, epoch_images = 118287;
+    if(positionals(argc, argv, 3, pos, 4) != 3){
+        fprintf(stderr, "usage: %s detector bench <data cfg> <net cfg> <steps> [-warmup W] [-loader T,T,...] [-epoch_images N]\n", argv[0]);
+        exit(2);
+    }
+    bench_number("steps", pos[2], 1, 1000000000, &steps);
+    if(warmup_s) bench_number("-warmup", warmup_s, 0, 1000000000, &warmup);
+    if(epoch_s) bench_number("-epoch_images", epoch_s, 1, 2147483647, &epoch_images);
+    exit(ayolo_bench(pos[0], pos[1], steps, warmup, loader, epoch_images, gpu_index, stdout));
+}
+
+// darknet detector train with a data cfg that holds `packed`: the packed driver (M2d2 spec D19, ayolo_train), which does not return.
+// Returns for every other data cfg, with argv untouched, and train_detector runs as before (-resume and -steps are options of the packed
+// driver only). The options are taken from a copy of argv.
+static void packed_train_command(int argc, char **argv)
+{
+    char **args = malloc((size_t)argc*sizeof *args);
+    char *steps_s, *gpu_list, *pos[4];
+    int resume, steps_alone, npos, clear, gpu = gpu_index;
+    long steps = 0, g = 0;
+    list *options = 0;
+    FILE *f = 0;
+    if(!args) error("out of memory");
+    memcpy(args, argv, (size_t)argc*sizeof *args);
+    resume = find_arg(argc, args, "-resume");
+    steps_s = find_char_arg(argc, args, "-steps", 0);
+    steps_alone = find_arg(argc, args, "-steps");
+    npos = positionals(argc, args, 3, pos, 4);
+    if(npos > 0) f = fopen(pos[0], "r");
+    if(f){
+        fclose(f);
+        options = read_data_cfg(pos[0]);
+    }
+    if(!options || !option_find(options, "packed")){
+        free(args);
+        return;
+    }
+    gpu_list = find_char_arg(argc, args, "-gpus", 0);
+    clear = find_arg(argc, args, "-clear");
+    npos = positionals(argc, args, 3, pos, 4);
+    if(npos < 2 || npos > 3){
+        fprintf(stderr, "usage: %s detector train <data cfg> <net cfg> [weights] [-resume] [-clear] [-steps N] [-gpus I] [-i I | -nogpu]\n", argv[0]);
+        exit(2);
+    }
+    if(gpu_list){
+        if(ayt_parse_int(gpu_list, 0, 1023, &g)){
+            fprintf(stderr, "train: -gpus takes one GPU index, the packed driver trains on one GPU (-gpus %s)\n", gpu_list);
+            exit(1);
+        }
+        gpu = (int)g;
+    }
+    if(steps_alone || (steps_s && ayt_parse_int(steps_s, 1, 2147483647, &steps))){
+        fprintf(stderr, "train: -steps must be an integer from 1 to 2147483647\n");
+        exit(1);
+    }
+    exit(ayolo_train(pos[0], pos[1], npos > 2 ? pos[2] : 0, gpu, resume, clear, steps, argv[0]));
+}
+
 void validate_detector_recall(char *cfgfile, char *weightfile)
 {
     network *net = load_network(cfgfile, weightfile, 0);
@@ -1151,6 +1250,9 @@ void run_detector(int argc, char **argv)
     int avg = find_int_arg(argc, argv, "-avg", 3);
     if(argc > 2 && argv[2] && 0==strcmp(argv[2], "mapjson")) mapjson_command(argc, argv);
     if(argc > 2 && argv[2] && 0==strcmp(argv[2], "sample")) sample_command(argc, argv);
+    if(argc > 2 && argv[2] && 0==strcmp(argv[2], "check")) check_command(argc, argv);
+    if(argc > 2 && argv[2] && 0==strcmp(argv[2], "bench")) bench_command(argc, argv);
+    if(argc > 3 && argv[2] && 0==strcmp(argv[2], "train")) packed_train_command(argc, argv);
     if(argc < 4){
         if(argc > 2 && argv[2] && 0==strcmp(argv[2], "map")){
             fprintf(stderr, "usage: %s %s map <data> <cfg> <weights> [-out name]\n", argv[0], argv[1]);

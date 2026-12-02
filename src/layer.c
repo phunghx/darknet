@@ -21,6 +21,7 @@ void free_layer(layer l)
     if(l.map)                free(l.map);
     if(l.rand)               free(l.rand);
     if(l.cost)               free(l.cost);
+    if(l.loss_parts)         free(l.loss_parts);
     if(l.state)              free(l.state);
     if(l.prev_state)         free(l.prev_state);
     if(l.forgot_state)       free(l.forgot_state);

@@ -806,7 +806,7 @@ static void tr_section_layout(void)
         for (q = 0; q < g.gl_pathc; ++q) {
             const char *base = strrchr(g.gl_pathv[q], '/');
             int r;
-            if (base && !strncmp(base + 1, "truth_", 6)) continue;
+            if (base && (!strncmp(base + 1, "truth_", 6) || !strncmp(base + 1, "ayolo-", 6))) continue;
             r = tr_cfg_one_block(g.gl_pathv[q]);
             if (r < 0) {
                 ++skipped;

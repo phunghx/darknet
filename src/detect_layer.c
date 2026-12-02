@@ -37,7 +37,8 @@
 //  - l.delta = minus the gradient with respect to the raw values, assignment, t, T and alpha of
 //    the CIoU held fixed; the delta of one image is never divided by the batch (darknet's update
 //    sums over the batch)
-// *l.cost is the sum of the losses of the images.
+// *l.cost is the sum of the losses of the images. l.loss_parts accumulates its parts over the training forwards (see detect_layer.h);
+// box + cls + mask of an image is exactly what detect_image returns, so *l.cost and every delta are what they were without the parts.
 //
 // With mask=NM the input has NM more planes after the classes, raw coefficients (never activated). The mask
 // loss of the positives (cell, ground-truth row, t > 0) of the image is added to its loss and its delta is
@@ -85,6 +86,7 @@ layer make_detect_layer_ext(int batch, int w, int h, int classes, int max_boxes,
     l.mask_gain = 2.5;
     l.coords = nm ? 4 + nm : 0;   // make_network_boxes gives every detection coords - 4 floats of mask
     l.cost = calloc(1, sizeof(float));
+    l.loss_parts = calloc(DETECT_PARTS, sizeof(double));
     l.outputs = l.c*l.w*l.h;
     l.inputs = l.outputs;
     l.truths = 5*max_boxes;
@@ -310,6 +312,17 @@ static double detect_image(const layer l, network net, int b)
     }
 
     double result = (l.box_gain*box_loss + l.cls_gain*cls_loss) / norm;
+    // the parts of the loss: the box and class terms of `result`, the mask term below, the positives (owner and t > 0), the eligible
+    // ground truths, one image
+    {
+        double npos = 0;
+        for(i = 0; i < hw; ++i) if(owner[i] >= 0 && tcell[i] > 0) npos += 1;
+        l.loss_parts[0] += l.box_gain*box_loss/norm;
+        l.loss_parts[1] += l.cls_gain*cls_loss/norm;
+        l.loss_parts[3] += npos;
+        l.loss_parts[4] += ngt;
+        l.loss_parts[5] += 1;
+    }
 
     // the positives that train a mask: kept by the assignment, with a weight t > 0
     if(l.mask_n){
@@ -322,7 +335,9 @@ static double detect_image(const layer l, network net, int b)
             prow[npos] = gts[owner[i]].row;
             ++npos;
         }
-        result += detect_mask_loss(l, net, b, npos, pcell, prow, norm);
+        double mloss = detect_mask_loss(l, net, b, npos, pcell, prow, norm);
+        result += mloss;
+        l.loss_parts[2] += mloss;
         free(pcell);
         free(prow);
     }
@@ -341,13 +356,36 @@ static double detect_image(const layer l, network net, int b)
 static void detect_loss(const layer l, network net)
 {
     int b;
-    double cost = 0;
+    double cost = 0, t0;
     memset(l.delta, 0, l.outputs * l.batch * sizeof(float));
     if(!net.train) return;
+    t0 = what_time_is_it_now();
     for(b = 0; b < l.batch; ++b){
         cost += detect_image(l, net, b);
     }
     *(l.cost) = cost;
+    l.loss_parts[6] += what_time_is_it_now() - t0;
+}
+
+void network_loss_parts(const network *net, double out[DETECT_PARTS])
+{
+    int i, k;
+    for(k = 0; k < DETECT_PARTS; ++k) out[k] = 0;
+    for(i = 0; i < net->n; ++i){
+        const layer *l = &net->layers[i];
+        if(l->type != DETECT || !l->loss_parts) continue;
+        for(k = 0; k < DETECT_PARTS; ++k) out[k] += l->loss_parts[k];
+    }
+}
+
+void network_loss_parts_reset(network *net)
+{
+    int i, k;
+    for(i = 0; i < net->n; ++i){
+        layer *l = &net->layers[i];
+        if(l->type != DETECT || !l->loss_parts) continue;
+        for(k = 0; k < DETECT_PARTS; ++k) l->loss_parts[k] = 0;
+    }
 }
 
 void forward_detect_layer(const layer l, network net)
@@ -439,3 +477,4 @@ void backward_detect_layer_gpu(const layer l, network net)
 }
 
 #endif
+

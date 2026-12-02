@@ -164,6 +164,14 @@ void cuda_pull_array(float *x_gpu, float *x, size_t n)
     check_error(status);
 }
 
+double cuda_mem_used_mib(void)
+{
+    size_t free_b = 0, total_b = 0;
+    cudaError_t status = cudaMemGetInfo(&free_b, &total_b);
+    check_error(status);
+    return (double)(total_b - free_b) / (1024.0*1024.0);
+}
+
 float cuda_mag_array(float *x_gpu, size_t n)
 {
     float *temp = calloc(n, sizeof(float));
@@ -174,5 +182,6 @@ float cuda_mag_array(float *x_gpu, size_t n)
 }
 #else
 void cuda_set_device(int n){}
+double cuda_mem_used_mib(void){ return -1; }
 
 #endif

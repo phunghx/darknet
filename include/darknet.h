@@ -370,6 +370,9 @@ struct layer{
     // index of the [proto] layer they are multiplied with, the weight of the mask loss
     int mask_n, proto_layer;
     float mask_gain;
+    // [detect]: the parts of the loss of the training forwards since the last network_loss_parts_reset (detect_layer.h), DETECT_PARTS
+    // doubles: box, cls, mask, positives, eligible ground truths, images, seconds inside detect_loss
+    double *loss_parts;
 
 #ifdef GPU
     int *indexes_gpu;
@@ -462,6 +465,7 @@ struct layer{
 #endif
 };
 
+#define DETECT_PARTS 7
 void free_layer(layer);
 
 typedef enum {
@@ -696,6 +700,9 @@ void ema_reset(network *net);
 void ema_update(network *net);
 void ema_swap(network *net);
 
+
+// device memory in use in MiB (cudaMemGetInfo: total - free, the whole device); -1 on a build without GPU
+double cuda_mem_used_mib(void);
 
 float dot_cpu(int N, float *X, int INCX, float *Y, int INCY);
 void axpy_cpu(int N, float ALPHA, float *X, int INCX, float *Y, int INCY);

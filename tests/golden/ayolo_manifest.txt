@@ -1,0 +1,4 @@
+ayolo-n layers=115 convs=71 params=3145484 macs=4339200000 heads=84x80x80,84x40x40,84x20x20 proto=none truths=800
+ayolo-s layers=115 convs=71 params=11154844 macs=14268518400 heads=84x80x80,84x40x40,84x20x20 proto=none truths=800
+ayolo-m layers=141 convs=91 params=25890924 macs=39435571200 heads=84x80x80,84x40x40,84x20x20 proto=none truths=800
+ayolo-s-seg layers=133 convs=83 params=11743676 macs=19590860800 heads=116x80x80,116x40x40,116x20x20 proto=32x160x160 truths=26400

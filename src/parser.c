@@ -1,4 +1,6 @@
 #include <stdio.h>
+#include <errno.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 #include <assert.h>
@@ -254,9 +256,52 @@ convolutional_layer parse_convolutional(list *options, size_params params)
         error("binary and xnor need a square kernel, equal strides and no dilation");
     }
 
+    // init_scale (M2d2 spec D6): the random weights of this layer times a finite positive number, after the draw (the RNG sequence of the
+    // layers behind it does not change). Absent: nothing happens, bit for bit.
+    char *init_scale_s = option_find(options, "init_scale");
+    double init_scale = 1;
+    if(init_scale_s){
+        char *end = 0;
+        int bad = init_scale_s[0] == 0 || strspn(init_scale_s, "0123456789.eE+-") != strlen(init_scale_s);   // no inf, nan, hex
+        errno = 0;
+        init_scale = bad ? 0 : strtod(init_scale_s, &end);
+        // -Ofast lets the compiler assume that strtod's result is finite and fold a test on the value or on its bits: the text is
+        // screened above and an overflow shows in errno
+        if(bad || end == init_scale_s || *end || errno == ERANGE || !(init_scale > 0)) error("[convolutional]: init_scale must be positive");
+    }
+
+    // init_bias (M2d2 amendment after the smoke runs): every bias of this layer starts at this finite number, e.g. the log odds of the
+    // class prior of the class-out convolution (YOLOv8's cls bias): without it every class starts at p = 0.5 and the first hundreds of
+    // steps only undo that. Absent: nothing happens, bit for bit.
+    char *init_bias_s = option_find(options, "init_bias");
+    double init_bias = 0;
+    if(init_bias_s){
+        char *end = 0;
+        int bad = init_bias_s[0] == 0 || strspn(init_bias_s, "0123456789.eE+-") != strlen(init_bias_s);   // no inf, nan, hex
+        errno = 0;
+        init_bias = bad ? 0 : strtod(init_bias_s, &end);
+        // the same screening as init_scale: -Ofast may fold a finiteness test on the value
+        if(bad || end == init_bias_s || *end || errno == ERANGE) error("[convolutional]: init_bias must be a finite number");
+    }
+
     convolutional_layer layer = make_convolutional_layer_ext(batch,h,w,c,n,groups,size_h,size_w,stride_h,stride_w,pad_h,pad_w,dilation_h,dilation_w,activation, batch_normalize, binary, xnor, params.net->adam || params.net->adamw);
     layer.flipped = option_find_int_quiet(options, "flipped", 0);
     layer.dot = option_find_float_quiet(options, "dot", 0);
+    if(init_bias_s){
+        int i;
+        for(i = 0; i < layer.n; ++i) layer.biases[i] = (float)init_bias;
+#ifdef GPU
+        if(gpu_index >= 0) cuda_push_array(layer.biases_gpu, layer.biases, layer.n);
+#endif
+    }
+    if(init_scale_s){
+        int i;
+        for(i = 0; i < layer.nweights; ++i) layer.weights[i] *= (float)init_scale;
+#ifdef GPU
+        // make_convolutional_layer_ext pushed the unscaled weights: push them again, before the first forward
+        if(gpu_index >= 0) cuda_push_array(layer.weights_gpu, layer.weights, layer.nweights);
+#endif
+    }
 
     return layer;
 }

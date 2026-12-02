@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
 # Sync this repo to a GPU server and run one command in a pinned-GPU container.
 #
-#   scripts/remote.sh <gpu-238|gpu-239> <gpu-index 0-3> <command...>
+#   scripts/remote.sh <gpu-238|gpu-239|gpu-240> <gpu-index 0-3> <command...>
 #
 # Environment:
 #   REMOTE_DRY_RUN=1          print the mkdir, rsync and container commands (prefix "DRY: "), run none
 #   REMOTE_GPU_MODE=runtime   use --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=<gpu> instead of --gpus
 #   REMOTE_DATA=1             also mount $HOME/yolo-data of the server, read only, at /yolo-data
+#   REMOTE_IMAGE=<image>      run this image instead of the host's default (gpu-238, gpu-239: opencv-cuda:1.0; gpu-240: action-cuda:1.0,
+#                             an image of that server with gcc 9.4, CUDA 11.8 and cuDNN 8.7, the same toolchain as opencv-cuda:1.0)
 #
 # The command is quoted word by word and runs without a shell wrapper; for shell
 # syntax pass it as: bash -c '...'
 set -euo pipefail
 
-IMAGE="opencv-cuda:1.0"
+IMAGE="opencv-cuda:1.0"   # per host below; REMOTE_IMAGE overrides it
 REMOTE_DIR="Research/YOLO"
 WORK_DIR="/work/yolo"
 
 usage() {
-    echo "usage: $0 <gpu-238|gpu-239> <gpu-index 0-3> <command...>" >&2
-    echo "  env: REMOTE_DRY_RUN=1 prints the commands, REMOTE_GPU_MODE=runtime swaps --gpus for --runtime=nvidia" >&2
+    echo "usage: $0 <gpu-238|gpu-239|gpu-240> <gpu-index 0-3> <command...>" >&2
+    echo "  env: REMOTE_DRY_RUN=1 prints the commands, REMOTE_GPU_MODE=runtime swaps --gpus for --runtime=nvidia, REMOTE_IMAGE=<image>" >&2
     exit 2
 }
 
@@ -28,8 +30,10 @@ GPU="$2"
 shift 2
 case "$HOST" in
     gpu-238|gpu-239) ;;
+    gpu-240) IMAGE="action-cuda:1.0" ;;   # this server has no opencv-cuda:1.0; same CUDA 11.8 / cuDNN 8.7 / gcc 9.4
     *) usage ;;
 esac
+IMAGE="${REMOTE_IMAGE:-$IMAGE}"
 case "$GPU" in
     [0-3]) ;;
     *) usage ;;

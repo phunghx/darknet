@@ -247,6 +247,13 @@ void ema_update(network *net)
         nt = layer_tensors(l, t, LAYER_TENSOR_MAX);
         for(k = 0; k < nt; ++k){
             size_t j;
+            // average only the learned parameters. g == 0 marks a tensor that is saved but not
+            // learned -- the batch-norm running statistics (rolling_mean, rolling_variance). They
+            // start at 0 and are a statistic of the live weights, not a parameter: an EMA of one
+            // under a slow decay (ema=0.9999) lags far behind for thousands of steps, so the copy
+            // ema_swap leaves in the weights file would be a few percent of the true variance and
+            // inference batch norm would divide by sqrt(~0) and blow up. Keep the live statistics.
+            if(!t[k].g) continue;
 #ifdef GPU
             if(net->gpu_index >= 0){
                 scal_gpu((int)t[k].n, e, l->ema_gpu[k], 1);
@@ -274,6 +281,10 @@ void ema_swap(network *net)
         nt = layer_tensors(l, t, LAYER_TENSOR_MAX);
         for(k = 0; k < nt; ++k){
             size_t j;
+            // swap the learned parameters only; the batch-norm running statistics (g == 0) stay at
+            // their live values, so the weights file this exposes carries correct inference stats
+            // (see ema_update). The shadow slot for them is allocated by ema_reset and left unused.
+            if(!t[k].g) continue;
 #ifdef GPU
             if(net->gpu_index >= 0){
                 swap_gpu((int)t[k].n, t[k].p_gpu, l->ema_gpu[k]);

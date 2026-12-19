@@ -92,7 +92,12 @@ typedef enum {
     BLANK,
     LAYERNORM,
     DETECT,
-    PROTO
+    PROTO,
+    // M3a sequence core (spec-m3a-sequence-core.md). New types go at the END
+    // of the enum: goldens and tests may store the ints.
+    EMBED,        // 33: [embedding] token-ID lookup, sparse gradient
+    ATTENTION,    // 34: [attention] multi-head, causal, RoPE, cross-attention, KV cache
+    XENT          // 35: [xent] cross-entropy with an ignore index, truth via M1e
 } LAYER_TYPE;
 
 typedef enum{
@@ -374,6 +379,27 @@ struct layer{
     // doubles: box, cls, mask, positives, eligible ground truths, images, seconds inside detect_loss
     double *loss_parts;
 
+    // M3a sequence core (spec-m3a-sequence-core.md); new fields go at the END of
+    // struct layer. [embedding]: the vocabulary size, the sequence length and the
+    // ignore token id (an input id equal to ignore maps to the zero vector; the
+    // ignore target index of [xent] is the same field).
+    int vocab;
+    int seq;
+    int ignore;
+    // [attention]: the number of heads, the causal / rope / cache flags, the index
+    // of the cross-attention source layer (from=; -1: none), the KV cache count and
+    // capacity in positions (cache=1), and the host K/V buffers -- one (B, E, cap)
+    // block each. The device buffers are at the END of the GPU section below.
+    int heads;
+    int causal;
+    int rope;
+    int cache;
+    int from;
+    int cache_count;
+    int cache_cap;
+    float *cache_k;
+    float *cache_v;
+
 #ifdef GPU
     int *indexes_gpu;
 
@@ -462,11 +488,25 @@ struct layer{
     cudnnConvolutionBwdDataAlgo_t bd_algo;
     cudnnConvolutionBwdFilterAlgo_t bf_algo;
 #endif
+    // [attention] KV cache device buffers (GPU builds): one (B, E, cap) block
+    // each, the device twins of cache_k and cache_v above
+    float *cache_k_gpu;
+    float *cache_v_gpu;
+    // [attention] device scratch (GPU builds): one grow-only block holding the
+    // projections, the scores and the backward buffers of the last forward, at
+    // fixed offsets computed per call (attention_layer.c). NULL until the first
+    // GPU forward that needs it; grown, never shrunk (the cache mode sizes it
+    // by the cache capacity).
+    float *scratch_gpu;
+    size_t scratch_cap;
 #endif
 };
 
 #define DETECT_PARTS 7
 void free_layer(layer);
+// M3a: zeroes the KV cache count of every [attention] layer with cache=1 in the
+// net, keeping the capacity (spec D12). Safe on any net.
+void reset_attention_cache(network *net);
 
 typedef enum {
     CONSTANT, STEP, EXP, POLY, STEPS, SIG, RANDOM, COSINE

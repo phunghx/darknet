@@ -52,6 +52,9 @@ void free_layer(layer l)
     if(l.x_norm)             free(l.x_norm);
     if(l.m)                  free(l.m);
     if(l.v)                  free(l.v);
+    // [attention] KV cache (host side; spec M3a)
+    if(l.cache_k)            free(l.cache_k);
+    if(l.cache_v)            free(l.cache_v);
     if(l.z_cpu)              free(l.z_cpu);
     if(l.r_cpu)              free(l.r_cpu);
     if(l.h_cpu)              free(l.h_cpu);
@@ -93,6 +96,10 @@ void free_layer(layer l)
     if(l.x_norm_gpu)              cuda_free(l.x_norm_gpu);
     if(l.weights_gpu)             cuda_free(l.weights_gpu);
     if(l.weight_updates_gpu)      cuda_free(l.weight_updates_gpu);
+    // [attention] KV cache and device scratch (spec M3a)
+    if(l.cache_k_gpu)             cuda_free(l.cache_k_gpu);
+    if(l.cache_v_gpu)             cuda_free(l.cache_v_gpu);
+    if(l.scratch_gpu)             cuda_free(l.scratch_gpu);
     if(l.biases_gpu)              cuda_free(l.biases_gpu);
     if(l.bias_updates_gpu)        cuda_free(l.bias_updates_gpu);
     if(l.scales_gpu)              cuda_free(l.scales_gpu);

@@ -51,11 +51,11 @@ CFLAGS+= -DCUDNN
 LDFLAGS+= -lcudnn
 endif
 
-OBJ=gemm.o utils.o cuda.o deconvolutional_layer.o convolutional_layer.o list.o image.o activations.o im2col.o col2im.o blas.o crop_layer.o dropout_layer.o maxpool_layer.o softmax_layer.o data.o matrix.o network.o connected_layer.o cost_layer.o parser.o option_list.o detection_layer.o route_layer.o upsample_layer.o box.o normalization_layer.o avgpool_layer.o layer.o local_layer.o shortcut_layer.o logistic_layer.o activation_layer.o rnn_layer.o gru_layer.o crnn_layer.o demo.o batchnorm_layer.o region_layer.o reorg_layer.o tree.o  lstm_layer.o l2norm_layer.o yolo_layer.o detect_layer.o proto_layer.o iseg_layer.o layernorm_layer.o optimizer.o rle.o map.o ayolo_data.o ayolo_train.o image_opencv.o
+OBJ=gemm.o utils.o cuda.o deconvolutional_layer.o convolutional_layer.o list.o image.o activations.o im2col.o col2im.o blas.o crop_layer.o dropout_layer.o maxpool_layer.o softmax_layer.o data.o matrix.o network.o connected_layer.o cost_layer.o parser.o option_list.o detection_layer.o route_layer.o upsample_layer.o box.o normalization_layer.o avgpool_layer.o layer.o local_layer.o shortcut_layer.o logistic_layer.o activation_layer.o rnn_layer.o gru_layer.o crnn_layer.o demo.o batchnorm_layer.o region_layer.o reorg_layer.o tree.o  lstm_layer.o l2norm_layer.o yolo_layer.o detect_layer.o proto_layer.o iseg_layer.o layernorm_layer.o optimizer.o rle.o map.o ayolo_data.o ayolo_train.o image_opencv.o embedding_layer.o attention_layer.o xent_layer.o
 EXECOBJA=captcha.o lsd.o super.o art.o tag.o cifar.o go.o rnn.o segmenter.o regressor.o classifier.o coco.o yolo.o detector.o nightmare.o instance-segmenter.o darknet.o
 ifeq ($(GPU), 1) 
 LDFLAGS+= -lstdc++ 
-OBJ+=convolutional_kernels.o deconvolutional_kernels.o activation_kernels.o im2col_kernels.o col2im_kernels.o blas_kernels.o crop_layer_kernels.o dropout_layer_kernels.o maxpool_layer_kernels.o avgpool_layer_kernels.o layernorm_kernels.o optimizer_kernels.o
+OBJ+=convolutional_kernels.o deconvolutional_kernels.o activation_kernels.o im2col_kernels.o col2im_kernels.o blas_kernels.o crop_layer_kernels.o dropout_layer_kernels.o maxpool_layer_kernels.o avgpool_layer_kernels.o layernorm_kernels.o optimizer_kernels.o attention_kernels.o
 endif
 
 EXECOBJ = $(addprefix $(OBJDIR), $(EXECOBJA))
@@ -99,6 +99,11 @@ $(OBJDIR)ayolo_data.o: CFLAGS += -fno-fast-math -ffp-contract=off -Wno-overridin
 # are specified to the rounding, and Apple clang folds isfinite under -Ofast. detect_layer.o, parser.o and cuda.o stay -Ofast: they only
 # add sums, a multiply and a call.
 $(OBJDIR)ayolo_train.o: CFLAGS += -fno-fast-math -ffp-contract=off -Wno-overriding-option
+# The three M3a sequence layers (spec D11): under -Ofast on Apple clang the token-ID cast check and
+# the isfinite fold of [xent] misbehave (the M2d2 precedent); no FMA contraction either.
+$(OBJDIR)embedding_layer.o: CFLAGS += -fno-fast-math -ffp-contract=off -Wno-overriding-option
+$(OBJDIR)attention_layer.o: CFLAGS += -fno-fast-math -ffp-contract=off -Wno-overriding-option
+$(OBJDIR)xent_layer.o: CFLAGS += -fno-fast-math -ffp-contract=off -Wno-overriding-option
 
 obj:
 	mkdir -p obj
@@ -110,11 +115,12 @@ results:
 .PHONY: test
 
 # Compile each tests/*.c against $(ALIB), run it, stop on the first failure.
-# The floating-point flags of map.o, rle.o, ayolo_data.o and ayolo_train.o are part of what the tests rely on (spec D7, D8, M2d1 D32, M2d2):
-# a Makefile that drops them still builds, and passes on some compilers. So check the command make would run for each of the four objects first.
+# The floating-point flags of map.o, rle.o, ayolo_data.o, ayolo_train.o and the three M3a sequence layers are part of what the tests rely on
+# (spec D7, D8, M2d1 D32, M2d2, M3a D11): a Makefile that drops them still builds, and passes on some compilers.
+# So check the command make would run for each of them first.
 test: obj $(EXEC)
 	@set -e; \
-	for o in map rle ayolo_data ayolo_train; do \
+	for o in map rle ayolo_data ayolo_train embedding_layer attention_layer xent_layer; do \
 		n=$$($(MAKE) -n -B $(OBJDIR)$$o.o | grep -c -e '-fno-fast-math -ffp-contract=off' || true); \
 		if [ "$$n" != 1 ]; then echo "FAIL: $(OBJDIR)$$o.o is not compiled with -fno-fast-math -ffp-contract=off"; exit 1; fi; \
 	done; \

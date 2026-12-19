@@ -185,6 +185,12 @@ char *get_layer_string(LAYER_TYPE a)
             return "batchnorm";
         case LAYERNORM:
             return "layernorm";
+        case EMBED:
+            return "embedding";
+        case ATTENTION:
+            return "attention";
+        case XENT:
+            return "xent";
         default:
             break;
     }
@@ -473,6 +479,9 @@ int resize_network(network *net, int w, int h)
             resize_normalization_layer(&l, w, h);
         }else if(l.type == LAYERNORM){
             resize_layernorm_layer(&l, w, h);
+        }else if(l.type == EMBED || l.type == ATTENTION || l.type == XENT){
+            // sequence layers (spec M3a): their shapes do not depend on the net
+            // size -- a no-op, so resize_network cannot break a sequence net
         }else if(l.type == COST){
             resize_cost_layer(&l, inputs);
         }else{

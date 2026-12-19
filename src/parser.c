@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <assert.h>
 
 #include "activation_layer.h"
@@ -21,6 +22,9 @@
 #include "crop_layer.h"
 #include "detection_layer.h"
 #include "dropout_layer.h"
+#include "embedding_layer.h"
+#include "attention_layer.h"
+#include "xent_layer.h"
 #include "gru_layer.h"
 #include "list.h"
 #include "local_layer.h"
@@ -92,6 +96,9 @@ LAYER_TYPE string_to_layer_type(char * type)
             || strcmp(type, "[softmax]")==0) return SOFTMAX;
     if (strcmp(type, "[route]")==0) return ROUTE;
     if (strcmp(type, "[upsample]")==0) return UPSAMPLE;
+    if (strcmp(type, "[embedding]")==0) return EMBED;
+    if (strcmp(type, "[attention]")==0) return ATTENTION;
+    if (strcmp(type, "[xent]")==0) return XENT;
     return BLANK;
 }
 
@@ -365,6 +372,108 @@ layer parse_connected(list *options, size_params params)
 
     layer l = make_connected_layer(params.batch, params.inputs, output, activation, batch_normalize, params.net->adam || params.net->adamw);
     return l;
+}
+
+// A strict integer (spec M3a): the whole string must be an optionally signed run
+// of decimal digits that fits in an int. "2.5", "nan", "inf", "" and "12x" are
+// not integers, and neither is a value outside the int range.
+static int strict_int(char *s, int *out)
+{
+    if(!s) return 0;
+    char *end = s;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if(end == s || *end != '\0') return 0;
+    if(errno || v < INT_MIN || v > INT_MAX) return 0;
+    *out = (int)v;
+    return 1;
+}
+
+// A required positive integer key (spec M3a D4): present, all digits, > 0.
+// "<type>: <key> must be a positive integer" otherwise.
+static int option_find_pos_int(list *options, char *key, char *type)
+{
+    char buff[256];
+    char *s = option_find(options, key);
+    int v = 0;
+    if(!strict_int(s, &v) || v < 1){
+        snprintf(buff, sizeof buff, "%s: %s must be a positive integer", type, key);
+        error(buff);
+    }
+    return v;
+}
+
+// [embedding]: embed, vocab and seq are required positive integers (D4); seq must
+// equal the net input row (the [net] inputs key, which the [net] section sized);
+// ignore defaults to -1.
+layer parse_embedding(list *options, size_params params)
+{
+    int embed = option_find_pos_int(options, "embed", "[embedding]");
+    int vocab = option_find_pos_int(options, "vocab", "[embedding]");
+    int seq = option_find_pos_int(options, "seq", "[embedding]");
+    int ignore = option_find_int_quiet(options, "ignore", -1);
+    char buff[256];
+    if(seq != params.inputs){
+        snprintf(buff, sizeof buff, "[embedding]: seq %d does not match the net input row %d", seq, params.inputs);
+        error(buff);
+    }
+    return make_embedding_layer(params.batch, seq, vocab, embed, ignore, params.net->adam || params.net->adamw);
+}
+
+// [attention]: the input must be a sequence row (h = 1, D5); head is a required
+// positive integer dividing the embed; causal defaults 1, rope 1, cache 0; from=
+// names an EARLIER layer whose out_c is the embed (cross-attention, D9); cache=1
+// with from= is refused (D7); rope needs an even head dimension (D8).
+layer parse_attention(list *options, size_params params, network *net)
+{
+    char buff[256];
+    if(params.h != 1) error("[attention]: the input must be a sequence row (h = 1)");
+    int embed = params.c;
+    int seq = params.w;
+    int heads = option_find_pos_int(options, "head", "[attention]");
+    if(embed % heads){
+        snprintf(buff, sizeof buff, "[attention]: head %d does not divide embed %d", heads, embed);
+        error(buff);
+    }
+    int causal = option_find_int_quiet(options, "causal", 1);
+    int rope = option_find_int_quiet(options, "rope", 1);
+    int cache = option_find_int_quiet(options, "cache", 0);
+    int from = -1;
+    char *f = option_find(options, "from");
+    if(f){
+        int index = 0;
+        if(!strict_int(f, &index)) error("[attention]: from must be an integer");
+        if(index < 0) index = params.index + index;
+        if(index < 0 || index >= net->n){
+            snprintf(buff, sizeof buff, "[attention]: from=%d names a layer that does not exist", index);
+            error(buff);
+        }
+        if(index >= params.index){
+            snprintf(buff, sizeof buff, "[attention]: from=%d names a later layer", index);
+            error(buff);
+        }
+        if(net->layers[index].out_c != embed){
+            snprintf(buff, sizeof buff, "[attention]: from=%d output channels %d do not match embed %d", index, net->layers[index].out_c, embed);
+            error(buff);
+        }
+        from = index;
+    }
+    if(cache && from >= 0) error("[attention]: cache with from= is not supported");
+    if(rope && (embed/heads) % 2){
+        snprintf(buff, sizeof buff, "[attention]: rope=1 needs an even head dimension (embed %d head %d)", embed, heads);
+        error(buff);
+    }
+    return make_attention_layer(params.batch, embed, heads, seq, causal, rope, cache, from, params.net->adam || params.net->adamw);
+}
+
+// [xent]: the input row is (B, V, S) -- vocab = the input's channels, seq = the
+// input's width, h must be 1 (D5). make_xent_layer sets l.truths = seq and owns
+// its output buffers (D3); the ignore target index defaults to -1.
+layer parse_xent(list *options, size_params params)
+{
+    if(params.h != 1) error("[xent]: the input must be a sequence row (h = 1)");
+    int ignore = option_find_int_quiet(options, "ignore", -1);
+    return make_xent_layer(params.batch, params.c, params.w, ignore);
 }
 
 layer parse_softmax(list *options, size_params params)
@@ -1013,7 +1122,7 @@ static int section_reads_truth(LAYER_TYPE lt, list *options)
 {
     node *o;
     switch(lt){
-        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST: case XENT:
             return 1;
         case SOFTMAX:
             for(o = options->front; o; o = o->next){
@@ -1064,7 +1173,7 @@ static void check_truth_blocks(list *sections)
 static int layer_reads_truth(const layer *l)
 {
     switch(l->type){
-        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST:
+        case YOLO: case REGION: case DETECTION: case DETECT: case PROTO: case ISEG: case LOGXENT: case COST: case XENT:
             return 1;
         case SOFTMAX:
             return !l->noloss;
@@ -1298,6 +1407,12 @@ network *parse_network_cfg(char *filename)
             l = parse_upsample(options, params, net);
         }else if(lt == SHORTCUT){
             l = parse_shortcut(options, params, net);
+        }else if(lt == EMBED){
+            l = parse_embedding(options, params);
+        }else if(lt == ATTENTION){
+            l = parse_attention(options, params, net);
+        }else if(lt == XENT){
+            l = parse_xent(options, params);
         }else if(lt == DROPOUT){
             l = parse_dropout(options, params);
             l.output = net->layers[count-1].output;
@@ -1343,8 +1458,15 @@ network *parse_network_cfg(char *filename)
     net->truth = calloc(net->truths*net->batch, sizeof(float));
 #ifdef GPU
     net->output_gpu = out.output_gpu;
-    net->input_gpu = cuda_make_array(net->input, net->inputs*net->batch);
-    net->truth_gpu = cuda_make_array(net->truth, net->truths*net->batch);
+    // only a GPU net gets device buffers: allocating them for a gpu_index < 0 net
+    // would initialise the CUDA context in the caller, and a fork() after that has
+    // no usable context, so a child that parses a cfg would abort in cuda_make_array
+    // (the M3a tests parse CPU nets and fork refusal/acceptance children in a GPU
+    // build). A CPU net never reads input_gpu/truth_gpu, so NULL is correct here.
+    if(gpu_index >= 0){
+        net->input_gpu = cuda_make_array(net->input, net->inputs*net->batch);
+        net->truth_gpu = cuda_make_array(net->truth, net->truths*net->batch);
+    }
 #endif
     if(workspace_size){
         //printf("%ld\n", workspace_size);
@@ -1710,6 +1832,24 @@ void load_weights_upto(network *net, char *filename, int start, int cutoff)
 #ifdef GPU
             if(gpu_index >= 0){
                 push_local_layer(l);
+            }
+#endif
+        }
+        if(l.type == EMBED){
+            // one tensor (vocab x embed), the order layer_tensors lists it
+            fread(l.weights, sizeof(float), l.nweights, fp);
+#ifdef GPU
+            if(gpu_index >= 0){
+                push_embedding_layer(l);
+            }
+#endif
+        }
+        if(l.type == ATTENTION){
+            // qkv weights then out weights, contiguous in l.weights
+            fread(l.weights, sizeof(float), l.nweights, fp);
+#ifdef GPU
+            if(gpu_index >= 0){
+                push_attention_layer(l);
             }
 #endif
         }

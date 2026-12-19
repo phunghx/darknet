@@ -94,6 +94,16 @@ int layer_tensors(layer *l, layer_tensor *t, int max)
             return convolutional_tensors(l, t, 0, max);
         case CONNECTED:
             return connected_tensors(l, t, 0, max);
+        case EMBED:
+            // one tensor: the (vocab x embed) matrix, its gradient is the updates
+            return put(t, 0, max, "weights", (size_t)l->nweights, l->weights, l->weight_updates, DEV(l, weights_gpu), DEV(l, weight_updates_gpu));
+        case ATTENTION:{
+            // qkv weights then out weights (the file order, spec M3a): the two
+            // blocks are contiguous in l.weights, 3*E*E then E*E
+            size_t e = (size_t)l->out_c;
+            k = put(t, k, max, "qkv", 3*e*e, l->weights, l->weight_updates, DEV(l, weights_gpu), DEV(l, weight_updates_gpu));
+            return put(t, k, max, "out", e*e, l->weights + 3*e*e, l->weight_updates + 3*e*e, DEV(l, weights_gpu) + 3*e*e, DEV(l, weight_updates_gpu) + 3*e*e);
+        }
         case BATCHNORM:{
             size_t n = (size_t)l->c;
             k = put(t, k, max, "biases", n, l->biases, l->bias_updates, DEV(l, biases_gpu), DEV(l, bias_updates_gpu));

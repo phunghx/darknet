@@ -1012,6 +1012,17 @@ int tok_lm_layers(const network *net, int *emb, int *xent, char *err)
         seterr(err, "[xent] reads %d targets per row, [embedding] seq is %d", xl->truths, e->seq);
         return -1;
     }
+    // tok_pack and lm_feed write net->input and net->truth through these strides: refuse any
+    // layout whose rows do not fit the allocations (net->inputs*batch, net->truths*batch)
+    if(net->inputs != e->seq){
+        seterr(err, "the net input row is %d, [embedding] seq is %d", net->inputs, e->seq);
+        return -1;
+    }
+    if(xl->truth_offset < 0 || xl->truth_offset + xl->truths > xl->truth_stride || xl->truth_stride > net->truths){
+        seterr(err, "[xent] targets (offset %d, %d per row, stride %d) do not fit the truth row of %d",
+               xl->truth_offset, xl->truths, xl->truth_stride, net->truths);
+        return -1;
+    }
     *emb = 0;
     *xent = x;
     return 0;

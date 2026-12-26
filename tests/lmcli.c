@@ -671,6 +671,12 @@ static void stmt25_refusals(void)
             "train " D "train.cfg " D "x.weights " D "16.tokens");
     puts_file(D "noxent.cfg", "[net]\nbatch=1\ninputs=8\nmax_batches=5\n\n[embedding]\nembed=8\nvocab=16\nseq=8\n");
     refused("noxent", 1, "lm: the net has 0 [xent] layers, needs 1", D "x.weights", "train " D "noxent.cfg " D "x.weights " D "cycle.tokens");
+    // [xent] not last: the truth row is sized by the last layer (1 value) and cannot hold 8 targets
+    puts_file(D "xentmid.cfg", "[net]\nbatch=2\ninputs=8\nmax_batches=5\n\n[embedding]\nembed=8\nvocab=16\nseq=8\n\n"
+              "[convolutional]\nfilters=16\nsize=1\npad=0\nactivation=linear\nbatch_normalize=0\n\n[xent]\n\n"
+              "[convolutional]\nfilters=1\nsize=1\npad=0\nactivation=linear\nbatch_normalize=0\n\n[avgpool]\n");
+    refused("xentmid", 1, "lm: [xent] targets (offset 0, 8 per row, stride 8) do not fit the truth row of 1", D "x.weights",
+            "train " D "xentmid.cfg " D "x.weights " D "cycle.tokens");
     snprintf(want, sizeof want, "lm: valid: %s holds 9 ids, needs at least 17", D "cycle.tokens");
     refused("valid9", 1, want, 0, "valid " D "valid2.cfg " D "train.weights " D "cycle.tokens");
     lm_cfg(D "gen0.cfg", 1, 1, 0, 500);
